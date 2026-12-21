@@ -57,6 +57,7 @@ private val Purple = Color(0xFFB34CFF)
 private val Muted = Color(0xFF9BB0C8)
 
 private data class ChatLine(val fromJarvis: Boolean, val text: String)
+private data class ExpenseLine(val title: String, val amount: Double, val category: String, val createdAt: Long)
 private data class JarvisTool(val title: String, val detail: String, val action: String)
 
 private val toolGroups = listOf(
@@ -115,6 +116,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             JarvisScreen(
                 onSpeak = { speakWithElevenLabs(it) },
                 savedMessages = loadSavedMessages(),
+                savedExpenses = loadSavedExpenses(),
+                onSaveExpenses = { saveExpenses(it) },
                 onSaveMessages = { saveMessages(it) },
                 onClearMessages = { saveMessages(emptyList()) },
                 onAskAi = { prompt, result -> askAi(prompt, result) },
@@ -149,6 +152,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 ChatLine(item.optBoolean("jarvis"), item.optString("text"))
             }.takeLast(50)
         } catch (_: Exception) { emptyList() }
+    }
+
+    private fun loadSavedExpenses(): List<ExpenseLine> {
+        val raw = getSharedPreferences("jarvis_expenses", MODE_PRIVATE).getString("items", null) ?: return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                ExpenseLine(item.optString("title"), item.optDouble("amount"), item.optString("category"), item.optLong("createdAt"))
+            }.takeLast(300)
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveExpenses(items: List<ExpenseLine>) {
+        val array = org.json.JSONArray()
+        items.takeLast(300).forEach { item ->
+            array.put(JSONObject().put("title", item.title).put("amount", item.amount).put("category", item.category).put("createdAt", item.createdAt))
+        }
+        getSharedPreferences("jarvis_expenses", MODE_PRIVATE).edit().putString("items", array.toString()).apply()
     }
 
     private fun saveMessages(lines: List<ChatLine>) {
@@ -346,7 +368,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "call_role" -> { if (android.os.Build.VERSION.SDK_INT >= 29) { val manager = getSystemService(RoleManager::class.java); if (manager.isRoleAvailable(RoleManager.ROLE_DIALER) && !manager.isRoleHeld(RoleManager.ROLE_DIALER)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 2026) else speak("JARVIS is already the default phone app, or this role is unavailable.") } else openIntent(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
             "coding", "terminal" -> speak("Coding studio and terminal are not implemented yet. JARVIS does not execute shell commands.")
             "memory" -> speak("The last 50 chat messages are stored locally in app preferences. Cloud sync and encrypted storage are not enabled.")
-            "expenses" -> speak("Expense tracking is not implemented yet. Do not enter sensitive financial details here.")
+            "expenses" -> speak("Opening your local expense tracker. Use the Tools menu to open Expenses.")
             "themes", "chat", "voice", "tts" -> speak("Open the relevant JARVIS section from the dashboard.")
             else -> speak("This module is not available yet.")
         }
@@ -363,6 +385,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 private fun JarvisScreen(
     onSpeak: (String) -> Unit,
     savedMessages: List<ChatLine>,
+    savedExpenses: List<ExpenseLine>,
+    onSaveExpenses: (List<ExpenseLine>) -> Unit,
     onSaveMessages: (List<ChatLine>) -> Unit,
     onClearMessages: () -> Unit,
     onAskAi: (String, (String) -> Unit) -> Unit,
@@ -376,6 +400,10 @@ private fun JarvisScreen(
     onCallAssistantChange: (Boolean) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    var expenseTitle by remember { mutableStateOf("") }
+    var expenseAmount by remember { mutableStateOf("") }
+    var expenseCategory by remember { mutableStateOf("General") }
+    val expenses = remember { mutableStateListOf<ExpenseLine>().apply { addAll(savedExpenses) } }
     var page by remember { mutableStateOf("Home") }
     var themeName by remember { mutableStateOf("Neon") }
     var listening by remember { mutableStateOf(false) }
@@ -572,6 +600,46 @@ private fun JarvisScreen(
                 Text("LIMITATION: This prototype only requests speaker routing after a call is active. It does not capture cellular-call audio, transcribe the caller, speak AI replies, or auto-answer. Android may reject speaker routing unless JARVIS is the eligible default phone app. A caller-disclosure and consent step must be built before any AI conversation can start.", color = Muted, fontSize = 11.sp)
                 Text("Permissions are requested by Android when a feature needs them. Screen control, background listening, phone actions and private data access are not enabled silently.", color = Muted, fontSize = 12.sp)
                 Text("AI provider and Joyride/Skydive access must be configured separately. No paid service is bundled.", color = Muted, fontSize = 12.sp)
+            } else if (page == "Expenses") {
+                Text("LOCAL EXPENSE TRACKER", color = palette, fontWeight = FontWeight.Bold)
+                Text("Data stays on this phone. Currency: PKR.", color = Muted, fontSize = 11.sp)
+                val total = expenses.sumOf { it.amount }
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("TOTAL SPENDING", color = Muted, fontSize = 10.sp)
+                        Text("Rs ${"%.2f".format(total)}", color = palette, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                        Text("${expenses.size} saved entries", color = Muted, fontSize = 10.sp)
+                    }
+                }
+                OutlinedTextField(value = expenseTitle, onValueChange = { expenseTitle = it }, label = { Text("Expense name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = expenseAmount, onValueChange = { expenseAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Amount (PKR)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = expenseCategory, onValueChange = { expenseCategory = it }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(onClick = {
+                    val amount = expenseAmount.toDoubleOrNull()
+                    if (expenseTitle.isNotBlank() && amount != null && amount > 0.0) {
+                        expenses.add(ExpenseLine(expenseTitle.trim(), amount, expenseCategory.trim().ifBlank { "General" }, System.currentTimeMillis()))
+                        while (expenses.size > 300) expenses.removeAt(0)
+                        onSaveExpenses(expenses.toList())
+                        expenseTitle = ""; expenseAmount = ""
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Save expense") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("RECENT EXPENSES", color = palette, fontWeight = FontWeight.Bold)
+                    Text("Clear all", color = Muted, fontSize = 11.sp, modifier = Modifier.clickable { expenses.clear(); onSaveExpenses(emptyList()) })
+                }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(expenses.toList().asReversed()) { item ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.title, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(item.category, color = Muted, fontSize = 10.sp)
+                                }
+                                Text("Rs ${"%.2f".format(item.amount)}", color = palette, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             } else if (page == "Chat") {
                 Text("Use the home screen chat field to talk to JARVIS.", color = Muted)
             }
