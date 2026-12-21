@@ -3,6 +3,7 @@ package ai.jarvis.pro
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -58,12 +59,24 @@ class JoyrideScreenCaptureService : Service() {
         }
         continuous = intent?.getBooleanExtra(EXTRA_CONTINUOUS, false) == true
         createNotificationChannel()
+        val stopIntent = Intent(this, JoyrideScreenCaptureService::class.java).setAction(ACTION_STOP)
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            NOTIFICATION_ID,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification: Notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle(if (continuous) "JARVIS live screen sharing" else "JARVIS screen analysis")
-                .setContentText(if (continuous) "Sharing screen frames with your active JARVIS Live session" else "Capturing one screen image after your approval")
+                .setContentText(if (continuous) "Screen frames are being shared with your active JARVIS Live session" else "Capturing one screen image after your approval")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .setOngoing(true)
+                .addAction(Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                    "Stop sharing",
+                    stopPendingIntent
+                ).build())
                 .build()
         } else {
             @Suppress("DEPRECATION")
@@ -71,6 +84,7 @@ class JoyrideScreenCaptureService : Service() {
                 .setContentTitle("JARVIS screen capture")
                 .setContentText("Capturing your approved screen")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
+                .addAction(android.R.drawable.ic_media_pause, "Stop sharing", stopPendingIntent)
                 .build()
         }
         if (Build.VERSION.SDK_INT >= 29) {
