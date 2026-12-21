@@ -4,7 +4,7 @@ name: Android APK
 
 on:
   push:
-    branches: [ main, feature/native-joyride-assist ]
+    branches: [ main, feature/native-joyride-assist, feature/joyride-widget-controls ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
