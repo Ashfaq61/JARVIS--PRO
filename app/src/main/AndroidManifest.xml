@@ -33,6 +33,18 @@
             </intent-filter>
         </receiver>
         <service
+            android:name=".JoyrideControlsService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true"
+            android:label="JARVIS Joyride Controls">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/joyride_accessibility_service" />
+        </service>
+        <service
             android:name=".JarvisInCallService"
             android:permission="android.permission.BIND_INCALL_SERVICE"
             android:exported="true">
