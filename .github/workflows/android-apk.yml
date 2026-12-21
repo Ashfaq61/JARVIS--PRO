@@ -1,8 +1,10 @@
 name: Android APK
+# Keep debug APK validation enabled for the Joyride feature branch.
+# Validate the latest screen-sharing consent fix.
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/native-joyride-assist ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
