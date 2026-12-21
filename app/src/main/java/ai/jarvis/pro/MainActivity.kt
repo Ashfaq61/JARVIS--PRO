@@ -15,6 +15,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.media.MediaPlayer
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -118,7 +121,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         setContent {
             JarvisScreen(
-                onSpeak = { speakWithElevenLabs(it) },
+                onSpeak = { speakWithPreferredVoice(it) },
+                nawaEnabled = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getBoolean("nawa_enabled", false),
+                nawaSpeaker = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("nawa_speaker", "female").orEmpty(),
+                onNawaEnabledChange = { enabled -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putBoolean("nawa_enabled", enabled).apply() },
+                onNawaSpeakerChange = { speaker -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("nawa_speaker", speaker).apply() },
                 savedMessages = loadSavedMessages(),
                 savedExpenses = loadSavedExpenses(),
                 savedNotes = loadSavedNotes(),
@@ -231,6 +238,41 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun speak(text: String) {
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+    }
+
+    private fun speakWithPreferredVoice(text: String) {
+        val prefs = getSharedPreferences("jarvis_voice", MODE_PRIVATE)
+        val enabled = prefs.getBoolean("nawa_enabled", false)
+        val hasUrduScript = text.any { it.code in 0x0600..0x06FF }
+        if (!enabled || !hasUrduScript) {
+            speakWithElevenLabs(text)
+            return
+        }
+        val speaker = prefs.getString("nawa_speaker", "female").orEmpty()
+        voiceExecutor.execute {
+            try {
+                val audio = NawaOfflineTts(this).synthesize(text, if (speaker == "male") "male" else "female")
+                if (audio.isEmpty()) throw IllegalStateException("Nawa returned empty audio")
+                val pcm = ShortArray(audio.size) { i -> (audio[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+                val minBuffer = AudioTrack.getMinBufferSize(22050, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(22050).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(maxOf(pcm.size * 2, minBuffer))
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                try {
+                    track.write(pcm, 0, pcm.size)
+                    track.play()
+                    Thread.sleep((pcm.size * 1000L / 22050L) + 250L)
+                } finally {
+                    track.stop()
+                    track.release()
+                }
+            } catch (_: Exception) {
+                runOnUiThread { speakWithElevenLabs(text) }
+            }
+        }
     }
 
     private fun speakWithElevenLabs(text: String) {
@@ -445,6 +487,10 @@ private fun JarvisScreen(
     onAskAi: (String, (String) -> Unit) -> Unit,
     elevenLabsKey: String,
     onElevenLabsKeyChange: (String) -> Unit,
+    nawaEnabled: Boolean,
+    nawaSpeaker: String,
+    onNawaEnabledChange: (Boolean) -> Unit,
+    onNawaSpeakerChange: (String) -> Unit,
     providerApiKeys: Map<String, String>,
     onProviderKeyChange: (String, String) -> Unit,
     onListen: ((String) -> Unit) -> Unit,
@@ -472,6 +518,8 @@ private fun JarvisScreen(
     var listening by remember { mutableStateOf(false) }
     var speakerRouteEnabled by remember { mutableStateOf(callAssistantEnabled) }
     var elevenKeyInput by remember { mutableStateOf(elevenLabsKey) }
+    var nawaVoiceEnabled by remember { mutableStateOf(nawaEnabled) }
+    var nawaVoiceSpeaker by remember { mutableStateOf(nawaSpeaker) }
     var providerKeys by remember { mutableStateOf(providerApiKeys) }
     val providerModels = mapOf("Gemini" to "gemini-2.5-flash", "Groq" to "llama-3.3-70b-versatile", "OpenRouter" to "openrouter/auto", "DeepSeek" to "deepseek-chat", "Hugging Face" to "auto (provider-routed)")
     val selectedProvider = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").firstOrNull { !providerKeys[it].isNullOrBlank() }
@@ -654,8 +702,32 @@ private fun JarvisScreen(
                     addMessage(ChatLine(true, "Chat memory cleared. I am ready for a new conversation."))
                 }) { Text("Clear saved chat memory") }
                 Spacer(Modifier.height(12.dp))
-                Text("PAKISTANI URDU VOICE LIBRARIES", color = palette, fontWeight = FontWeight.Bold)
-                Text("Tiny Urdu: Roman Urdu male voice (21 MB ONNX). Nawa: Urdu script male/female voices (offline ONNX CPU). Both are identified for integration; ONNX inference and phonemizer are not yet wired into playback. ElevenLabs and Android TTS remain active.", color = Muted, fontSize = 11.sp)
+                Text("OFFLINE PAKISTANI URDU VOICE • NAWA", color = palette, fontWeight = FontWeight.Bold)
+                Text("Nawa model downloads once from its public MIT-licensed Hugging Face release (about 8.6 MB). Speech is then generated offline on this phone. Best for Urdu script; Roman Urdu and mixed English use the regular voice fallback.", color = Muted, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use free offline Urdu voice", color = Color.White)
+                        Text("Downloads model on first Urdu reply; no API key.", color = Muted, fontSize = 10.sp)
+                    }
+                    Switch(checked = nawaVoiceEnabled, onCheckedChange = {
+                        nawaVoiceEnabled = it
+                        onNawaEnabledChange(it)
+                    })
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Voice", color = Color.White, modifier = Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = nawaVoiceSpeaker == "female", onClick = {
+                            nawaVoiceSpeaker = "female"; onNawaSpeakerChange("female")
+                        })
+                        Text("Female", color = Muted, fontSize = 11.sp)
+                        RadioButton(selected = nawaVoiceSpeaker == "male", onClick = {
+                            nawaVoiceSpeaker = "male"; onNawaSpeakerChange("male")
+                        })
+                        Text("Male", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                Text("Source: github.com/mwzkhalil/nawa-tts • Hugging Face: mahwizzzz/Nawa-TTS. First download needs internet; later synthesis is offline. If download or inference fails, JARVIS falls back to ElevenLabs (if configured) or Android TTS.", color = Muted, fontSize = 10.sp)
                 Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
                 Button(onClick = { onTool("call_role") }, modifier = Modifier.fillMaxWidth()) { Text("Set JARVIS as default phone app") }
                 Text("Android will show its own confirmation. You can decline or switch back to your previous phone app in system settings.", color = Muted, fontSize = 10.sp)
