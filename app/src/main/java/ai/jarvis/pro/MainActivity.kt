@@ -1,25 +1,33 @@
 package ai.jarvis.pro
 
 import android.Manifest
+import android.app.SearchManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
@@ -27,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,10 +49,56 @@ private val Cyan = Color(0xFF22D3EE)
 private val Purple = Color(0xFFB34CFF)
 private val Muted = Color(0xFF9BB0C8)
 
+private data class ChatLine(val fromJarvis: Boolean, val text: String)
+private data class JarvisTool(val title: String, val detail: String, val action: String)
+
+private val toolGroups = listOf(
+    "VOICE & AI" to listOf(
+        JarvisTool("Voice chat", "Speak to JARVIS", "voice"),
+        JarvisTool("Text chat", "Conversation screen", "chat"),
+        JarvisTool("Speech output", "Read replies aloud", "tts"),
+        JarvisTool("Language", "Android language settings", "language"),
+        JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
+        JarvisTool("Joyride companion", "Skydive client information", "joyride")
+    ),
+    "AUTOMATION" to listOf(
+        JarvisTool("Web search", "Search the internet", "search"),
+        JarvisTool("Open browser", "Open a website", "browser"),
+        JarvisTool("WhatsApp", "Open WhatsApp", "whatsapp"),
+        JarvisTool("Send message", "Open SMS composer", "sms"),
+        JarvisTool("Phone dialer", "Place a call with confirmation", "dial"),
+        JarvisTool("YouTube", "Open YouTube", "youtube"),
+        JarvisTool("Email", "Open email app", "email"),
+        JarvisTool("Calendar", "Create a calendar event", "calendar"),
+        JarvisTool("Maps & GPS", "Open map search", "maps")
+    ),
+    "POWER FEATURES" to listOf(
+        JarvisTool("Set alarm", "Create an alarm", "alarm"),
+        JarvisTool("Set timer", "Start a timer", "timer"),
+        JarvisTool("Camera", "Open camera app", "camera"),
+        JarvisTool("QR / barcode", "Open visual search scanner", "qr"),
+        JarvisTool("Share", "Share text or links", "share"),
+        JarvisTool("Wi-Fi settings", "Manage network connection", "wifi"),
+        JarvisTool("App settings", "Manage JARVIS permissions", "app_settings"),
+        JarvisTool("Location settings", "Manage location access", "location"),
+        JarvisTool("Screen capture", "Open Android screen capture controls", "screen"),
+        JarvisTool("Calculator", "Open calculator app", "calculator")
+    ),
+    "TOOLS & STUDIO" to listOf(
+        JarvisTool("Coding studio", "Code notes and editor roadmap", "coding"),
+        JarvisTool("Terminal", "Safe command reference", "terminal"),
+        JarvisTool("AI memory", "Local conversation memory", "memory"),
+        JarvisTool("Reminders", "Create a calendar reminder", "reminder"),
+        JarvisTool("Weather", "Search current local weather", "weather"),
+        JarvisTool("Translator", "Open online translation", "translate"),
+        JarvisTool("Expense tracker", "Open local expense notes", "expenses"),
+        JarvisTool("Themes", "Change JARVIS appearance", "themes")
+    )
+)
+
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
-    private var speechRecognizer: SpeechRecognizer? = null
+    private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
-    private var onSpeechResult: ((String) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,37 +107,34 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             JarvisScreen(
                 onSpeak = { speak(it) },
                 onListen = { callback -> startListening(callback) },
-                onPermissionNeeded = { requestAudioPermission() }
+                onTool = { action -> runTool(action) }
             )
         }
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault()
+        if (status == TextToSpeech.SUCCESS) {
+            tts?.language = Locale.getDefault()
+        }
     }
 
     private fun speak(text: String) {
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
     }
 
-    private fun requestAudioPermission() {
-        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
-    }
-
     private fun startListening(callback: (String) -> Unit) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
-            onSpeechResult = callback
-            requestAudioPermission()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+            callback("Microphone permission is required. Allow it and tap the microphone again.")
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             callback("Speech recognition is not available on this device.")
             return
         }
-        speechRecognizer?.destroy()
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+        recognizer?.destroy()
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -90,8 +142,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) { callback("I couldn't hear that. Please try again.") }
             override fun onResults(results: Bundle?) {
-                val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                callback(words?.firstOrNull().orEmpty())
+                callback(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -100,149 +151,237 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
-        speechRecognizer?.startListening(intent)
+        recognizer?.startListening(intent)
+    }
+
+    private fun openIntent(intent: Intent, fallback: Intent? = null) {
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            if (fallback != null) {
+                try { startActivity(fallback) } catch (_: Exception) { speak("This feature is not available on this device.") }
+            } else speak("This feature is not available on this device.")
+        }
+    }
+
+    private fun runTool(action: String) {
+        when (action) {
+            "search", "weather" -> {
+                val query = if (action == "weather") "weather near me" else "Search with JARVIS"
+                openIntent(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query),
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+            }
+            "browser" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
+            "whatsapp" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/")))
+            "sms" -> openIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
+            "dial" -> openIntent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
+            "youtube" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))
+            "email" -> openIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))
+            "calendar", "reminder" -> openIntent(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE, "JARVIS reminder"))
+            "maps", "location" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode("near me"))),
+                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            "alarm" -> openIntent(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_SKIP_UI, false))
+            "timer" -> openIntent(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, 300).putExtra(AlarmClock.EXTRA_SKIP_UI, false))
+            "camera", "qr" -> openIntent(Intent("android.media.action.IMAGE_CAPTURE"),
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")))
+            "share" -> openIntent(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "Shared from JARVIS PRO"), "Share with"))
+            "wifi" -> openIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
+            "app_settings" -> openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            "screen" -> openIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            "calculator" -> openIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR))
+            "language" -> openIntent(Intent(Settings.ACTION_LOCALE_SETTINGS))
+            "translate" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://translate.google.com")))
+            "ai_setup" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ashfaq61/JARVIS--PRO")))
+            "joyride" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fundotinc/joyride")))
+            "coding", "terminal" -> speak("The coding studio and safe terminal are planned modules. No shell commands are executed by this starter build.")
+            "memory" -> speak("Conversation is held in this running session. Persistent encrypted memory is not yet implemented.")
+            "expenses" -> speak("Expense tracking module is planned. Do not enter sensitive financial details in this starter build.")
+            "themes", "chat", "voice", "tts" -> speak("Open the relevant JARVIS section from the dashboard.")
+            else -> speak("This module is not available yet.")
+        }
     }
 
     override fun onDestroy() {
-        speechRecognizer?.destroy()
+        recognizer?.destroy()
         tts?.shutdown()
         super.onDestroy()
     }
 }
 
-private data class ChatLine(val fromJarvis: Boolean, val text: String)
-
 @Composable
 private fun JarvisScreen(
     onSpeak: (String) -> Unit,
     onListen: ((String) -> Unit) -> Unit,
-    onPermissionNeeded: () -> Unit
+    onTool: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    var page by remember { mutableStateOf("Home") }
+    var themeName by remember { mutableStateOf("Neon") }
     var listening by remember { mutableStateOf(false) }
-    var showTools by remember { mutableStateOf(false) }
-    val messages = remember {
-        mutableStateListOf(ChatLine(true, "Good day. I am JARVIS PRO. How may I assist you?"))
+    val messages = remember { mutableStateListOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) }
+    val palette = when (themeName) {
+        "Red" -> Color(0xFFFF4D64)
+        "White" -> Color(0xFFE8F3FF)
+        "Emerald" -> Color(0xFF39D98A)
+        "Rose Gold" -> Color(0xFFE7A1B5)
+        "Sunset" -> Color(0xFFFF9B54)
+        else -> Cyan
     }
 
-    fun submit(text: String) {
+    fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         messages.add(ChatLine(false, clean))
-        val reply = when {
-            clean.contains("time", true) -> "I can help with reminders and time tools. The full utility module is coming next."
-            clean.contains("hello", true) || clean.contains("salam", true) -> "Hello! I am online and ready."
-            clean.contains("help", true) -> "Try voice input, chat, or open Tools. More assistant modules will be added in upcoming builds."
-            else -> "I received: $clean. The current build is the offline starter; connect an AI provider in a future secure setup to enable intelligent answers."
+        val lower = clean.lowercase(Locale.getDefault())
+        val command = when {
+            "open youtube" in lower -> "youtube"
+            "open whatsapp" in lower -> "whatsapp"
+            "open browser" in lower || "internet" in lower -> "browser"
+            "set alarm" in lower -> "alarm"
+            "set timer" in lower || "timer" in lower -> "timer"
+            "weather" in lower -> "weather"
+            "open camera" in lower -> "camera"
+            "open maps" in lower || "location" in lower -> "maps"
+            "open calculator" in lower -> "calculator"
+            "translate" in lower -> "translate"
+            else -> null
         }
-        messages.add(ChatLine(true, reply))
-        onSpeak(reply)
+        if (command != null) {
+            messages.add(ChatLine(true, "Opening $command. Android may ask you to confirm or grant access."))
+            onTool(command)
+        } else {
+            val reply = when {
+                lower.contains("hello") || lower.contains("salam") -> "Wa alaikum assalam. I am ready."
+                lower.contains("help") -> "I can open supported Android tools, search the web, set alarms and timers, and use speech input. AI answers require a configured AI provider."
+                else -> "I received your message. This build has voice recognition and Android tools, but a connected AI model is not configured yet."
+            }
+            messages.add(ChatLine(true, reply))
+            onSpeak(reply)
+        }
         input = ""
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        background = Night, surface = Panel, primary = Cyan, secondary = Purple,
+        background = Night, surface = Panel, primary = palette, secondary = Purple,
         onBackground = Color.White, onSurface = Color.White
     )) {
-        Column(
-            Modifier.fillMaxSize().background(Night).padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column(Modifier.fillMaxSize().background(Night).padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (page != "Home") {
+                    IconButton(onClick = { page = "Home" }) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = palette)
+                    }
+                }
                 Column(Modifier.weight(1f)) {
-                    Text("JARVIS PRO", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                    Text("YOUR PERSONAL AI ASSISTANT", color = Cyan, fontSize = 10.sp, letterSpacing = 2.sp)
+                    Text("JARVIS PRO", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Text("PERSONAL AI • VOICE • AUTOMATION", color = palette, fontSize = 9.sp, letterSpacing = 1.5.sp)
                 }
-                IconButton(onClick = { showTools = !showTools }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Tools and settings", tint = Cyan)
+                IconButton(onClick = { page = "Settings" }) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = palette)
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Card(
-                Modifier.fillMaxWidth().height(188.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(112.dp).background(
-                                brush = androidx.compose.ui.graphics.Brush.radialGradient(listOf(Purple, Color(0xFF3B164F), Night)),
-                                shape = CircleShape
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("J", color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Thin)
+            Spacer(Modifier.height(10.dp))
+            if (page == "Home") {
+                Card(Modifier.fillMaxWidth().height(170.dp), colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(24.dp)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(100.dp).background(
+                                Brush.radialGradient(listOf(Purple, Color(0xFF3B164F), Night)), CircleShape
+                            ), contentAlignment = Alignment.Center) {
+                                Text("J", color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Light)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(if (listening) "LISTENING..." else "JARVIS READY", color = palette, fontSize = 11.sp)
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text(if (listening) "LISTENING..." else "READY • TAP MIC TO SPEAK", color = Cyan, fontSize = 11.sp)
                     }
                 }
-            }
-            if (showTools) {
                 Spacer(Modifier.height(10.dp))
-                Text("TOOLS & STUDIO", color = Cyan, fontWeight = FontWeight.Bold)
-                Text("Voice • Chat • Browser • Automation • Memory • Themes • Coding", color = Muted, fontSize = 11.sp)
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickTile("VOICE", "Speech input", Modifier.weight(1f))
-                QuickTile("MEMORY", "Local chat", Modifier.weight(1f))
-                QuickTile("TOOLS", "More modules", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("CONVERSATION", Modifier.fillMaxWidth(), color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(messages) { item ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement =
-                        if (item.fromJarvis) Arrangement.Start else Arrangement.End) {
-                        Surface(
-                            color = if (item.fromJarvis) Panel else Color(0xFF123348),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.widthIn(max = 310.dp)
-                        ) {
-                            Text(item.text, Modifier.padding(12.dp), color = Color.White, fontSize = 14.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Chat", "Tools", "Themes").forEach { label ->
+                        Surface(Modifier.weight(1f).clickable { page = label }, color = Panel, shape = RoundedCornerShape(14.dp)) {
+                            Text(label, Modifier.padding(12.dp), color = palette, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(28.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BasicTextField(
-                    value = input, onValueChange = { input = it },
-                    modifier = Modifier.weight(1f).padding(10.dp),
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
-                    decorationBox = { inner ->
-                        if (input.isEmpty()) Text("Ask JARVIS...", color = Muted, fontSize = 14.sp)
-                        inner()
-                    }
+                Spacer(Modifier.height(10.dp))
+                Text("QUICK TOOLS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                val quick = listOf(
+                    JarvisTool("Browser", "Open web", "browser"),
+                    JarvisTool("WhatsApp", "Open chat app", "whatsapp"),
+                    JarvisTool("Alarm", "Set alarm", "alarm"),
+                    JarvisTool("Camera", "Take photo", "camera"),
+                    JarvisTool("Weather", "Check weather", "weather"),
+                    JarvisTool("Maps", "Find places", "maps")
                 )
-                IconButton(onClick = {
-                    listening = true
-                    onListen { result ->
-                        input = result
-                        listening = false
-                        if (result.isNotBlank()) submit(result)
+                LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.height(170.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    gridItems(quick) { tool -> ToolCard(tool, palette) { onTool(tool.action) } }
+                }
+                Text("VOICE CHAT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(messages) { line ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.fromJarvis) Arrangement.Start else Arrangement.End) {
+                            Surface(color = if (line.fromJarvis) Panel else Color(0xFF123348),
+                                shape = RoundedCornerShape(15.dp), modifier = Modifier.widthIn(max = 310.dp)) {
+                                Text(line.text, Modifier.padding(10.dp), color = Color.White, fontSize = 13.sp)
+                            }
+                        }
                     }
-                }) { Icon(Icons.Default.Mic, contentDescription = "Speak", tint = Cyan) }
-                IconButton(onClick = { submit(input) }) {
-                    Icon(Icons.Default.Send, contentDescription = "Send", tint = Purple)
+                }
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(26.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(input, { input = it }, Modifier.weight(1f).padding(10.dp),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                        decorationBox = { inner -> if (input.isEmpty()) Text("Ask JARVIS...", color = Muted); inner() })
+                    IconButton(onClick = {
+                        listening = true
+                        onListen { result -> listening = false; if (result.isNotBlank()) send(result) }
+                    }) { Icon(Icons.Default.Mic, contentDescription = "Voice input", tint = palette) }
+                    IconButton(onClick = { send(input) }) { Icon(Icons.Default.Send, contentDescription = "Send", tint = Purple) }
+                }
+            } else if (page == "Tools") {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    toolGroups.forEach { group ->
+                        item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                        items(group.second) { tool -> ToolCard(tool, palette) { onTool(tool.action) } }
+                    }
+                }
+            } else if (page == "Themes" || page == "Settings") {
+                Text("APPEARANCE", color = palette, fontWeight = FontWeight.Bold)
+                listOf("Neon", "Red", "White", "Sunset", "Emerald", "Rose Gold").forEach { name ->
+                    Row(Modifier.fillMaxWidth().clickable { themeName = name }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f), color = Color.White)
+                        Text(if (themeName == name) "ACTIVE" else "APPLY", color = palette, fontSize = 11.sp)
+                    }
+                    Divider(color = Panel)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Permissions are requested by Android when a feature needs them. Screen control, background listening, phone actions and private data access are not enabled silently.",
+                    color = Muted, fontSize = 12.sp)
+                Text("AI provider and Joyride/Skydive access must be configured separately. No paid service is bundled.", color = Muted, fontSize = 12.sp)
+            } else if (page == "Chat") {
+                Text("Use the home screen chat field to talk to JARVIS.", color = Muted)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("Home", "Chat", "Tools", "Themes").forEach { item ->
+                    Text(item, Modifier.clickable { page = item }.padding(8.dp), color = if (page == item) palette else Muted, fontSize = 11.sp)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text("JUST SPEAK • JARVIS LISTENS", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
         }
     }
 }
 
 @Composable
-private fun QuickTile(title: String, subtitle: String, modifier: Modifier = Modifier) {
-    Surface(modifier, color = Panel, shape = RoundedCornerShape(14.dp)) {
-        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            Text(subtitle, color = Muted, fontSize = 9.sp)
+private fun ToolCard(tool: JarvisTool, accent: Color, onClick: () -> Unit) {
+    Surface(Modifier.fillMaxWidth().clickable(onClick = onClick), color = Panel, shape = RoundedCornerShape(13.dp)) {
+        Column(Modifier.padding(11.dp)) {
+            Text(tool.title, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(tool.detail, color = Muted, fontSize = 10.sp)
         }
     }
 }
