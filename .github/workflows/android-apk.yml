@@ -1,4 +1,5 @@
 name: Android APK
+# Keep debug APK validation enabled for the Joyride feature branch.
 
 on:
   push:
