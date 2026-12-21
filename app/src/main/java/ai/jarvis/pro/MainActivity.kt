@@ -139,6 +139,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             val image = intent.getByteArrayExtra(JoyrideScreenCaptureService.EXTRA_JPEG)
             if (image == null || image.isEmpty()) {
                 speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
+            } else if (joyrideLive?.sendScreenFrame(image, pendingScreenQuestion) == true) {
+                speakWithPreferredVoice("Aapki ijazat se screen ka aik frame live JARVIS session ko bhej diya gaya hai.")
             } else {
                 askAiWithImage(pendingScreenQuestion, image) { answer ->
                     speakWithPreferredVoice(answer)
