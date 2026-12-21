@@ -63,6 +63,7 @@ private data class ChatLine(val fromJarvis: Boolean, val text: String)
 private data class ExpenseLine(val title: String, val amount: Double, val category: String, val createdAt: Long)
 private data class NoteLine(val title: String, val body: String, val createdAt: Long)
 private data class CodeSnippet(val title: String, val language: String, val code: String, val updatedAt: Long)
+private data class ReminderLine(val id: Int, val title: String, val triggerAt: Long)
 private data class JarvisTool(val title: String, val detail: String, val action: String)
 
 private val toolGroups = listOf(
@@ -132,6 +133,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 savedExpenses = loadSavedExpenses(),
                 savedNotes = loadSavedNotes(),
                 savedSnippets = loadSavedSnippets(),
+                savedReminders = loadSavedReminders(),
+                onSaveReminders = { saveReminders(it) },
+                onCancelReminder = { id -> ReminderReceiver.cancel(this, id) },
                 onSaveSnippets = { saveSnippets(it) },
                 onSaveExpenses = { saveExpenses(it) },
                 onSaveNotes = { saveNotes(it) },
@@ -215,6 +219,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 CodeSnippet(item.optString("title"), item.optString("language", "Text"), item.optString("code"), item.optLong("updatedAt"))
             }.takeLast(200)
         } catch (_: Exception) { emptyList() }
+    }
+
+    private fun loadSavedReminders(): List<ReminderLine> {
+        val raw = getSharedPreferences("jarvis_reminders", MODE_PRIVATE).getString("items", null) ?: return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                ReminderLine(item.optInt("id"), item.optString("title"), item.optLong("triggerAt"))
+            }.filter { it.triggerAt > System.currentTimeMillis() }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveReminders(items: List<ReminderLine>) {
+        val array = org.json.JSONArray()
+        items.filter { it.triggerAt > System.currentTimeMillis() }.take(100).forEach { item ->
+            array.put(JSONObject().put("id", item.id).put("title", item.title).put("triggerAt", item.triggerAt))
+        }
+        getSharedPreferences("jarvis_reminders", MODE_PRIVATE).edit().putString("items", array.toString()).apply()
     }
 
     private fun saveSnippets(items: List<CodeSnippet>) {
@@ -499,6 +522,9 @@ private fun JarvisScreen(
     savedExpenses: List<ExpenseLine>,
     savedNotes: List<NoteLine>,
     savedSnippets: List<CodeSnippet>,
+    savedReminders: List<ReminderLine>,
+    onSaveReminders: (List<ReminderLine>) -> Unit,
+    onCancelReminder: (Int) -> Unit,
     onSaveSnippets: (List<CodeSnippet>) -> Unit,
     onSaveExpenses: (List<ExpenseLine>) -> Unit,
     onSaveNotes: (List<NoteLine>) -> Unit,
@@ -534,6 +560,7 @@ private fun JarvisScreen(
     var reminderTitle by remember { mutableStateOf("") }
     var reminderMinutes by remember { mutableStateOf("10") }
     var reminderStatus by remember { mutableStateOf("") }
+    val reminders = remember { mutableStateListOf<ReminderLine>().apply { addAll(savedReminders) } }
     var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
     val notes = remember { mutableStateListOf<NoteLine>().apply { addAll(savedNotes) } }
@@ -840,9 +867,39 @@ private fun JarvisScreen(
                 Text("Create a reminder on this phone. JARVIS schedules a local Android notification; internet and paid APIs are not needed. Android battery settings may affect delivery timing.", color = Muted, fontSize = 11.sp)
                 OutlinedTextField(value = reminderTitle, onValueChange = { reminderTitle = it }, label = { Text("What should I remind you?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = reminderMinutes, onValueChange = { reminderMinutes = it.filter { ch -> ch.isDigit() }.take(6) }, label = { Text("Remind me in how many minutes?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Button(onClick = { val minutes = reminderMinutes.toIntOrNull(); if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) { onScheduleReminder(reminderTitle.trim(), minutes); reminderStatus = "Scheduled: ${reminderTitle.trim()} in $minutes minute(s)."; reminderTitle = "" } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes." }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }
+                Button(onClick = {
+                    val minutes = reminderMinutes.toIntOrNull()
+                    if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) {
+                        val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+                        val entry = ReminderLine(id, reminderTitle.trim(), System.currentTimeMillis() + minutes * 60_000L)
+                        onScheduleReminder(entry.title, minutes)
+                        reminders.add(entry)
+                        onSaveReminders(reminders.toList())
+                        reminderStatus = "Scheduled: ${entry.title} in $minutes minute(s)."
+                        reminderTitle = ""
+                    } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes."
+                }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }
                 if (reminderStatus.isNotBlank()) Text(reminderStatus, color = palette, fontSize = 12.sp)
-                Text("Notification permission is required to display reminders. If you deny it, the alarm may trigger but Android will hide the notification. Exact-minute delivery is not guaranteed in battery-saving modes.", color = Muted, fontSize = 10.sp)
+                Text("SAVED REMINDERS (${reminders.size})", color = palette, fontWeight = FontWeight.Bold)
+                if (reminders.isEmpty()) Text("No upcoming reminders.", color = Muted, fontSize = 11.sp)
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(reminders.sortedBy { it.triggerAt }) { item ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.title, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.triggerAt)), color = Muted, fontSize = 10.sp)
+                                }
+                                Text("Delete", color = Color(0xFFFF6B7A), fontSize = 11.sp, modifier = Modifier.clickable {
+                                    onCancelReminder(item.id)
+                                    reminders.remove(item)
+                                    onSaveReminders(reminders.toList())
+                                })
+                            }
+                        }
+                    }
+                }
+                Text("Notification permission is required to display reminders. Exact-minute delivery is not guaranteed in battery-saving modes.", color = Muted, fontSize = 10.sp)
             } else if (page == "Notes") {
                 Text("PRIVATE NOTES", color = palette, fontWeight = FontWeight.Bold)
                 Text("Notes are stored locally on this phone. Maximum 500 notes.", color = Muted, fontSize = 11.sp)
