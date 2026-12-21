@@ -31,6 +31,7 @@ class JoyrideScreenCaptureService : Service() {
     companion object {
         const val ACTION_RESULT = "ai.jarvis.pro.JOYRIDE_SCREEN_CAPTURE_RESULT"
         const val ACTION_STOP = "ai.jarvis.pro.JOYRIDE_SCREEN_CAPTURE_STOP"
+        const val ACTION_STOPPED = "ai.jarvis.pro.JOYRIDE_SCREEN_CAPTURE_STOPPED"
         const val EXTRA_JPEG = "jpeg"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
@@ -169,6 +170,8 @@ class JoyrideScreenCaptureService : Service() {
             sendBroadcast(Intent(ACTION_RESULT).setPackage(packageName).apply {
                 if (jpeg != null) putExtra(EXTRA_JPEG, jpeg)
             })
+        } else {
+            sendBroadcast(Intent(ACTION_STOPPED).setPackage(packageName))
         }
         try { display?.release() } catch (_: Exception) {}
         try { reader?.close() } catch (_: Exception) {}
