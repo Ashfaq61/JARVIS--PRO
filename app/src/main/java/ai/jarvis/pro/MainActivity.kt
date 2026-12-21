@@ -444,12 +444,13 @@ private fun JarvisScreen(
             "open camera" in lower -> "camera"
             "open maps" in lower || "location" in lower -> "maps"
             "open calculator" in lower -> "calculator"
+            "expense" in lower || "kharcha" in lower -> "expenses"
             "translate" in lower -> "translate"
             else -> null
         }
         if (command != null) {
-            addMessage(ChatLine(true, "Opening $command. Android may ask you to confirm or grant access."))
-            onTool(command)
+            addMessage(ChatLine(true, "Opening $command."))
+            if (command == "expenses") page = "Expenses" else onTool(command)
         } else {
             onAskAi(clean) { reply ->
                 addMessage(ChatLine(true, reply))
