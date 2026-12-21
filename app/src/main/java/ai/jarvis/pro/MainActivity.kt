@@ -1,6 +1,12 @@
 package ai.jarvis.pro
 
 import android.Manifest
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.Intent
@@ -100,7 +106,7 @@ private val toolGroups = listOf(
         JarvisTool("Wi-Fi settings", "Manage network connection", "wifi"),
         JarvisTool("App settings", "Manage JARVIS permissions", "app_settings"),
         JarvisTool("Location settings", "Manage location access", "location"),
-        JarvisTool("Screen capture", "Open Android screen capture controls", "screen"),
+        JarvisTool("Ask about screen", "Share one screen snapshot with your chosen AI", "screen"),
         JarvisTool("Calculator", "Open calculator app", "calculator")
     ),
     "TOOLS & STUDIO" to listOf(
@@ -120,11 +126,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val voiceExecutor = Executors.newSingleThreadExecutor()
+    private val screenCaptureReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val image = intent.getByteArrayExtra(JoyrideScreenCaptureService.EXTRA_JPEG)
+            if (image == null || image.isEmpty()) {
+                speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
+            } else {
+                askAiWithImage("Please describe and explain what is visible on my phone screen. Reply in the user language.", image) { answer ->
+                    speakWithPreferredVoice(answer)
+                }
+            }
+        }
+    }
     private val nawaTts by lazy { NawaOfflineTts(applicationContext) }
     @Volatile private var nawaInitialized = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(this, screenCaptureReceiver, IntentFilter(JoyrideScreenCaptureService.ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED)
         tts = TextToSpeech(this, this)
         setContent {
             JarvisScreen(
@@ -425,6 +444,42 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun askAiWithImage(prompt: String, jpeg: ByteArray, callback: (String) -> Unit) {
+        val key = getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("key_Gemini", "").orEmpty()
+        if (key.isBlank()) {
+            callback("Screen samajhne ke liye Settings mein Gemini API key add karein. Aapki screen capture hui hai, lekin image AI ko nahi bheji gayi.")
+            return
+        }
+        voiceExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + Uri.encode(key))
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 45000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                val parts = org.json.JSONArray()
+                    .put(JSONObject().put("text", prompt))
+                    .put(JSONObject().put("inline_data", JSONObject()
+                        .put("mime_type", "image/jpeg")
+                        .put("data", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))))
+                val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
+                    .put("generationConfig", JSONObject().put("temperature", 0.4).put("maxOutputTokens", 700)).toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) throw IllegalStateException("Gemini HTTP $code")
+                val answer = JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+                    ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+                if (answer.isBlank()) throw IllegalStateException("Empty vision response")
+                runOnUiThread { callback(answer.trim()) }
+            } catch (e: Exception) {
+                runOnUiThread { callback("Screen AI analysis failed: ${e.message ?: "request error"}") }
+            } finally { connection?.disconnect() }
+        }
+    }
+
     private fun startListening(language: String, callback: (String) -> Unit) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
@@ -494,7 +549,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 .putExtra(Intent.EXTRA_TEXT, "Shared from JARVIS PRO"), "Share with"))
             "wifi" -> openIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
             "app_settings" -> openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            "screen" -> openIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            "screen" -> {
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                speak("Android screen sharing permission maangay ga. Sirf aik screenshot Gemini AI ko bheja jayega.")
+                startActivityForResult(manager.createScreenCaptureIntent(), 4410)
+            }
             "calculator" -> openIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR))
             "language" -> openIntent(Intent(Settings.ACTION_LOCALE_SETTINGS))
             "translate" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://translate.google.com")))
@@ -522,7 +581,22 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    @Deprecated("Deprecated in Android API; retained for MediaProjection consent result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4410) {
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val serviceIntent = Intent(this, JoyrideScreenCaptureService::class.java)
+                    .putExtra(JoyrideScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    .putExtra(JoyrideScreenCaptureService.EXTRA_RESULT_DATA, data)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, serviceIntent)
+                else startService(serviceIntent)
+            } else speakWithPreferredVoice("Screen share permission cancel kar di gayi.")
+        }
+    }
+
     override fun onDestroy() {
+        try { unregisterReceiver(screenCaptureReceiver) } catch (_: Exception) {}
         recognizer?.destroy()
         tts?.shutdown()
         voiceExecutor.shutdownNow()
@@ -623,6 +697,7 @@ private fun JarvisScreen(
         addMessage(ChatLine(false, clean))
         val lower = clean.lowercase(Locale.getDefault())
         val command = when {
+            "analyze screen" in lower || "read screen" in lower || "screen dekh" in lower || "what is on my screen" in lower -> "screen"
             "open youtube" in lower -> "youtube"
             "open whatsapp" in lower -> "whatsapp"
             "open browser" in lower || "internet" in lower -> "browser"
