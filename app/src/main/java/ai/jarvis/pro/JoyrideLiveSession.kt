@@ -15,6 +15,9 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -29,6 +32,9 @@ class JoyrideLiveSession(
 ) {
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
+    private val muted = AtomicBoolean(false)
+    private val timeoutExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "JoyrideSessionLimit").apply { isDaemon = true } }
+    @Volatile private var sessionTimeout: ScheduledFuture<*>? = null
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
@@ -41,9 +47,24 @@ class JoyrideLiveSession(
     @Volatile private var noiseSuppressor: NoiseSuppressor? = null
 
     fun isRunning(): Boolean = running.get()
+    fun isMuted(): Boolean = muted.get()
+
+    /** Mute pauses microphone upload while keeping the live conversation connected. */
+    fun setMuted(value: Boolean): Boolean {
+        if (!running.get()) return false
+        muted.set(value)
+        onStatus(if (value) "Microphone muted. No microphone audio is being sent." else "Microphone unmuted. Live voice input resumed.")
+        return true
+    }
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        sessionTimeout = timeoutExecutor.schedule({
+            if (running.get()) {
+                onStatus("10-minute Joyride session limit reached. Live microphone session stopped.")
+                stop()
+            }
+        }, 10, TimeUnit.MINUTES)
         val request = Request.Builder()
             .url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
             .build()
@@ -153,6 +174,8 @@ class JoyrideLiveSession(
                 while (running.get() && ready.get()) {
                     val count = input.read(samples, 0, samples.size)
                     if (count > 0) {
+                        // Continue draining the microphone buffer while muted, but never upload samples.
+                        if (muted.get()) continue
                         val bytes = ByteArray(count * 2)
                         for (i in 0 until count) {
                             val sample = samples[i].toInt()
@@ -206,6 +229,10 @@ class JoyrideLiveSession(
     fun stop() {
         if (!running.getAndSet(false)) return
         ready.set(false)
+        muted.set(false)
+        sessionTimeout?.cancel(true)
+        sessionTimeout = null
+        timeoutExecutor.shutdownNow()
         try { socket?.close(1000, "User ended JARVIS Live session") } catch (_: Exception) {}
         socket = null
         try { recorder?.stop() } catch (_: Exception) {}
