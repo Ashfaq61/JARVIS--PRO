@@ -83,7 +83,9 @@ private val toolGroups = listOf(
         JarvisTool("Speech output", "Read replies aloud", "tts"),
         JarvisTool("Language", "Android language settings", "language"),
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
-        JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session", "joyride_live"),
+        JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
+        JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
+        JarvisTool("JARVIS Quick Settings tile", "Add the JARVIS shortcut from Android tile editor", "joyride_tile_help"),
         JarvisTool("Joyride controls", "Enable JARVIS navigation accessibility", "joyride"),
         JarvisTool("Joyride: Back", "Perform Android Back action", "joyride_back"),
         JarvisTool("Joyride: Home", "Go to Android Home", "joyride_home"),
@@ -559,6 +561,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 .putExtra(Intent.EXTRA_TEXT, "Shared from JARVIS PRO"), "Share with"))
             "wifi" -> openIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
             "app_settings" -> openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            "joyride_mute" -> {
+                val session = joyrideLive
+                if (session?.isRunning() == true) {
+                    val nextMuted = !session.isMuted()
+                    session.setMuted(nextMuted)
+                    speakWithPreferredVoice(if (nextMuted) "Microphone mute kar diya gaya hai." else "Microphone unmute kar diya gaya hai.")
+                } else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
+            "joyride_tile_help" -> speakWithPreferredVoice("Android Quick Settings panel ko neeche khol kar Edit dabayein, phir available tiles mein JARVIS PRO add karein.")
             "joyride_live" -> {
                 if (joyrideLive?.isRunning() == true) {
                     joyrideLive?.stop()
