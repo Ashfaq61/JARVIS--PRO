@@ -149,8 +149,7 @@ class NawaOfflineTts(context: Context) {
         val cp = c.code
         return cp in 0x0621..0x063A || cp in 0x0641..0x064A ||
             c in "ٹپچڈڑژکگںھہۂۃیےۓٴآأؤئ" ||
-            (cp in 0x0671..0x06D3 && Character.getType(c) == Character.UPPERCASE_LETTER.toInt() ||
-             cp in 0x0671..0x06D3 && Character.getType(c) == Character.LOWERCASE_LETTER.toInt())
+            (cp in 0x0671..0x06D3 && Character.isLetter(c))
     }
 
     private fun expandNumber(raw: String): String {
@@ -186,4 +185,5 @@ class NawaOfflineTts(context: Context) {
                 value.map { units[it.digitToInt()] }.joinToString(" ")
             } else words(value.toLong())
         } catch (_: Exception) { " " }
-    }}
+    }
+}
