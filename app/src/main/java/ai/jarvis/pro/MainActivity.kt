@@ -455,6 +455,7 @@ private fun JarvisScreen(
     onThemeChange: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var codeTitle by remember { mutableStateOf("") }
     var codeLanguage by remember { mutableStateOf("Kotlin") }
     var codeText by remember { mutableStateOf("") }
@@ -686,8 +687,8 @@ private fun JarvisScreen(
                         }
                     }, modifier = Modifier.weight(1f)) { Text("Save snippet") }
                     OutlinedButton(onClick = {
-                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager
-                    }, modifier = Modifier.weight(1f), enabled = false) { Text("Copy") }
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(codeText))
+                    }, modifier = Modifier.weight(1f), enabled = codeText.isNotBlank()) { Text("Copy code") }
                 }
                 Text("SAVED SNIPPETS (${snippets.size}/200)", color = palette, fontWeight = FontWeight.Bold)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
