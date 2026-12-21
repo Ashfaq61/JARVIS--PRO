@@ -637,8 +637,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         joyrideLive = JoyrideLiveSession(
             context = applicationContext,
             apiKey = key,
-            onStatus = { status -> runOnUiThread { speakWithPreferredVoice(status) } },
-            onTranscript = { who, text -> runOnUiThread { speakWithPreferredVoice(if (who == "model") text else "") } }
+            onStatus = { status -> runOnUiThread { speakWithPreferredVoice(status) } }
         )
         joyrideLive?.start()
         speakWithPreferredVoice("JARVIS Live voice connect ho raha hai. Baat shuru karein. Band karne ke liye Joyride Live Voice dobara tap karein.")
