@@ -114,6 +114,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setContent {
             JarvisScreen(
                 onSpeak = { speakWithElevenLabs(it) },
+                savedMessages = loadSavedMessages(),
+                onSaveMessages = { saveMessages(it) },
+                onClearMessages = { saveMessages(emptyList()) },
                 onAskAi = { prompt, result -> askAi(prompt, result) },
                 elevenLabsKey = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("elevenlabs_api_key", "").orEmpty(),
                 onElevenLabsKeyChange = { key -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("elevenlabs_api_key", key.trim()).apply() },
@@ -135,6 +138,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale.getDefault()
         }
+    }
+
+    private fun loadSavedMessages(): List<ChatLine> {
+        val raw = getSharedPreferences("jarvis_memory", MODE_PRIVATE).getString("chat_history", null) ?: return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                ChatLine(item.optBoolean("jarvis"), item.optString("text"))
+            }.takeLast(50)
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveMessages(lines: List<ChatLine>) {
+        val array = org.json.JSONArray()
+        lines.takeLast(50).forEach { line ->
+            array.put(JSONObject().put("jarvis", line.fromJarvis).put("text", line.text))
+        }
+        getSharedPreferences("jarvis_memory", MODE_PRIVATE).edit().putString("chat_history", array.toString()).apply()
     }
 
     private fun speak(text: String) {
@@ -340,6 +362,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 @Composable
 private fun JarvisScreen(
     onSpeak: (String) -> Unit,
+    savedMessages: List<ChatLine>,
+    onSaveMessages: (List<ChatLine>) -> Unit,
+    onClearMessages: () -> Unit,
     onAskAi: (String, (String) -> Unit) -> Unit,
     elevenLabsKey: String,
     onElevenLabsKeyChange: (String) -> Unit,
@@ -359,7 +384,14 @@ private fun JarvisScreen(
     var providerKeys by remember { mutableStateOf(providerApiKeys) }
     val providerModels = mapOf("Gemini" to "gemini-2.5-flash", "Groq" to "llama-3.3-70b-versatile", "OpenRouter" to "openrouter/auto", "DeepSeek" to "deepseek-chat", "Hugging Face" to "auto (provider-routed)")
     val selectedProvider = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").firstOrNull { !providerKeys[it].isNullOrBlank() }
-    val messages = remember { mutableStateListOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) }
+    val messages = remember { mutableStateListOf<ChatLine>().apply {
+        addAll(savedMessages.ifEmpty { listOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) })
+    } }
+    fun addMessage(line: ChatLine) {
+        messages.add(line)
+        while (messages.size > 50) messages.removeAt(0)
+        onSaveMessages(messages.toList())
+    }
     val palette = when (themeName) {
         "Red" -> Color(0xFFFF4D64)
         "White" -> Color(0xFFE8F3FF)
@@ -372,7 +404,7 @@ private fun JarvisScreen(
     fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
-        messages.add(ChatLine(false, clean))
+        addMessage(ChatLine(false, clean))
         val lower = clean.lowercase(Locale.getDefault())
         val command = when {
             "open youtube" in lower -> "youtube"
@@ -388,11 +420,11 @@ private fun JarvisScreen(
             else -> null
         }
         if (command != null) {
-            messages.add(ChatLine(true, "Opening $command. Android may ask you to confirm or grant access."))
+            addMessage(ChatLine(true, "Opening $command. Android may ask you to confirm or grant access."))
             onTool(command)
         } else {
             onAskAi(clean) { reply ->
-                messages.add(ChatLine(true, reply))
+                addMessage(ChatLine(true, reply))
                 onSpeak(reply)
             }
         }
@@ -519,6 +551,14 @@ private fun JarvisScreen(
                         Text("Priority: Gemini → Groq → OpenRouter → DeepSeek → Hugging Face. AI chat runtime integration is still required.", color = Muted, fontSize = 10.sp)
                     }
                 }
+                Text("LOCAL AI MEMORY", color = palette, fontWeight = FontWeight.Bold)
+                Text("Last 50 chat messages are saved on this device and restored when JARVIS reopens. They are not synced to a cloud account.", color = Muted, fontSize = 11.sp)
+                OutlinedButton(onClick = {
+                    messages.clear()
+                    addMessage(ChatLine(true, "Chat memory cleared. I am ready for a new conversation."))
+                    onClearMessages()
+                }) { Text("Clear saved chat memory") }
+                Spacer(Modifier.height(12.dp))
                 Text("PAKISTANI URDU VOICE LIBRARIES", color = palette, fontWeight = FontWeight.Bold)
                 Text("Tiny Urdu: Roman Urdu male voice (21 MB ONNX). Nawa: Urdu script male/female voices (offline ONNX CPU). Both are identified for integration; ONNX inference and phonemizer are not yet wired into playback. ElevenLabs and Android TTS remain active.", color = Muted, fontSize = 11.sp)
                 Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
