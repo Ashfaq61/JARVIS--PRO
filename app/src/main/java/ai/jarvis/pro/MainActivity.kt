@@ -555,8 +555,8 @@ private fun JarvisScreen(
                 Text("Last 50 chat messages are saved on this device and restored when JARVIS reopens. They are not synced to a cloud account.", color = Muted, fontSize = 11.sp)
                 OutlinedButton(onClick = {
                     messages.clear()
-                    addMessage(ChatLine(true, "Chat memory cleared. I am ready for a new conversation."))
                     onClearMessages()
+                    addMessage(ChatLine(true, "Chat memory cleared. I am ready for a new conversation."))
                 }) { Text("Clear saved chat memory") }
                 Spacer(Modifier.height(12.dp))
                 Text("PAKISTANI URDU VOICE LIBRARIES", color = palette, fontWeight = FontWeight.Bold)
