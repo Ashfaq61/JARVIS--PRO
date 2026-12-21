@@ -14,6 +14,12 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.media.MediaPlayer
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.File
+import java.util.concurrent.Executors
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -100,13 +106,16 @@ private val toolGroups = listOf(
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private val voiceExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         setContent {
             JarvisScreen(
-                onSpeak = { speak(it) },
+                onSpeak = { speakWithElevenLabs(it) },
+                elevenLabsKey = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("elevenlabs_api_key", "").orEmpty(),
+                onElevenLabsKeyChange = { key -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("elevenlabs_api_key", key.trim()).apply() },
                 onListen = { callback -> startListening(callback) },
                 onTool = { action -> runTool(action) },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
@@ -123,6 +132,45 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun speak(text: String) {
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+    }
+
+    private fun speakWithElevenLabs(text: String) {
+        val key = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("elevenlabs_api_key", "").orEmpty()
+        if (key.isBlank()) { speak(text); return }
+        voiceExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val voiceId = "21m00Tcm4TlvDq8ikWAM"
+                connection = (URL("https://api.elevenlabs.io/v1/text-to-speech/$voiceId?output_format=mp3_44100_128").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 20000
+                    readTimeout = 60000
+                    doOutput = true
+                    setRequestProperty("xi-api-key", key)
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "audio/mpeg")
+                }
+                val body = JSONObject().put("text", text).put("model_id", "eleven_turbo_v2_5")
+                    .put("voice_settings", JSONObject().put("stability", 0.5).put("similarity_boost", 0.75)).toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (connection.responseCode !in 200..299) throw IllegalStateException("ElevenLabs HTTP ${connection.responseCode}")
+                val audio = File(cacheDir, "jarvis_elevenlabs_reply.mp3")
+                connection.inputStream.use { input -> audio.outputStream().use { output -> input.copyTo(output) } }
+                runOnUiThread {
+                    try {
+                        MediaPlayer().apply {
+                            setDataSource(audio.absolutePath)
+                            setOnPreparedListener { it.start() }
+                            setOnCompletionListener { it.release(); audio.delete() }
+                            setOnErrorListener { player, _, _ -> player.release(); audio.delete(); speak(text); true }
+                            prepareAsync()
+                        }
+                    } catch (_: Exception) { speak(text) }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { speak(text) }
+            } finally { connection?.disconnect() }
+        }
     }
 
     private fun startListening(callback: (String) -> Unit) {
@@ -217,6 +265,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 @Composable
 private fun JarvisScreen(
     onSpeak: (String) -> Unit,
+    elevenLabsKey: String,
+    onElevenLabsKeyChange: (String) -> Unit,
     onListen: ((String) -> Unit) -> Unit,
     onTool: (String) -> Unit,
     callAssistantEnabled: Boolean,
@@ -227,6 +277,7 @@ private fun JarvisScreen(
     var themeName by remember { mutableStateOf("Neon") }
     var listening by remember { mutableStateOf(false) }
     var speakerRouteEnabled by remember { mutableStateOf(callAssistantEnabled) }
+    var elevenKeyInput by remember { mutableStateOf(elevenLabsKey) }
     val messages = remember { mutableStateListOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) }
     val palette = when (themeName) {
         "Red" -> Color(0xFFFF4D64)
@@ -367,6 +418,12 @@ private fun JarvisScreen(
                     Divider(color = Panel)
                 }
                 Spacer(Modifier.height(12.dp))
+                Text("ELEVENLABS AI VOICE", color = palette, fontWeight = FontWeight.Bold)
+                Text("Add your ElevenLabs API key to use natural AI speech. If empty or unavailable, JARVIS uses Android's built-in voice.", color = Muted, fontSize = 11.sp)
+                OutlinedTextField(value = elevenKeyInput, onValueChange = { elevenKeyInput = it }, label = { Text("ElevenLabs API key") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                Button(onClick = { onElevenLabsKeyChange(elevenKeyInput); onSpeak("ElevenLabs voice settings saved") }) { Text("Save ElevenLabs key") }
+                Text("ElevenLabs usage may have free-tier limits and can require a paid plan or credits. API key is stored locally in app preferences; do not share it.", color = Muted, fontSize = 10.sp)
                 Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
