@@ -1009,7 +1009,31 @@ private fun JarvisScreen(
             } else if (page == "Expenses") {
                 Text("LOCAL EXPENSE TRACKER", color = palette, fontWeight = FontWeight.Bold)
                 Text("Data stays on this phone. Currency: PKR.", color = Muted, fontSize = 11.sp)
+                val expenseContext = androidx.compose.ui.platform.LocalContext.current
                 val total = expenses.sumOf { it.amount }
+                val csvCell: (String) -> String = { value -> "\"" + value.replace("\"", "\"\"") + "\"" }
+                OutlinedButton(
+                    onClick = {
+                        val rows = buildString {
+                            append("Date,Expense,Category,Amount PKR\\n")
+                            expenses.sortedBy { it.createdAt }.forEach { item ->
+                                val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(item.createdAt))
+                                append(csvCell(date)).append(',')
+                                append(csvCell(item.title)).append(',')
+                                append(csvCell(item.category)).append(',')
+                                append(item.amount).append('\\n')
+                            }
+                        }
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "JARVIS expense report")
+                            putExtra(Intent.EXTRA_TEXT, rows)
+                        }
+                        expenseContext.startActivity(Intent.createChooser(share, "Export expense CSV"))
+                    },
+                    enabled = expenses.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Export / share CSV") }
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(14.dp)) {
                         Text("TOTAL SPENDING", color = Muted, fontSize = 10.sp)
