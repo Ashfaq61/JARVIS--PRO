@@ -130,7 +130,7 @@ private val toolGroups = listOf(
     )
 )
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {\n    companion object { const val EXTRA_WIDGET_ACTION = "ai.jarvis.pro.EXTRA_JOYRIDE_WIDGET_ACTION" }
     private var recognizer: SpeechRecognizer? = null
     private var joyrideLive: JoyrideLiveSession? = null
     private var pendingJoyrideLiveStart = false
@@ -220,6 +220,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onThemeChange = { theme -> getSharedPreferences("jarvis_settings", MODE_PRIVATE).edit().putString("theme", theme).apply() }
             )
         }
+        window.decorView.post { handleJoyrideLaunchIntent(intent) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        window.decorView.post { handleJoyrideLaunchIntent(intent) }
+    }
+
+    private fun handleJoyrideLaunchIntent(launchIntent: Intent?) {
+        val action = launchIntent?.getStringExtra(EXTRA_WIDGET_ACTION) ?: return
+        launchIntent.removeExtra(EXTRA_WIDGET_ACTION)
+        if (action == "live") runTool("joyride_live")
     }
 
     override fun onInit(status: Int) {
