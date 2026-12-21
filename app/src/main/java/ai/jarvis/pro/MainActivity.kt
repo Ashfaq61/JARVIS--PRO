@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 savedNotes = loadSavedNotes(),
                 savedSnippets = loadSavedSnippets(),
                 savedReminders = loadSavedReminders(),
+                onRefreshReminders = { loadSavedReminders() },
                 onSaveReminders = { saveReminders(it) },
                 onCancelReminder = { id -> ReminderReceiver.cancel(this, id) },
                 onSaveSnippets = { saveSnippets(it) },
@@ -522,6 +523,7 @@ private fun JarvisScreen(
     savedNotes: List<NoteLine>,
     savedSnippets: List<CodeSnippet>,
     savedReminders: List<ReminderLine>,
+    onRefreshReminders: () -> List<ReminderLine>,
     onSaveReminders: (List<ReminderLine>) -> Unit,
     onCancelReminder: (Int) -> Unit,
     onSaveSnippets: (List<CodeSnippet>) -> Unit,
@@ -879,7 +881,14 @@ private fun JarvisScreen(
                     } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes."
                 }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }
                 if (reminderStatus.isNotBlank()) Text(reminderStatus, color = palette, fontSize = 12.sp)
-                Text("SAVED REMINDERS (${reminders.size})", color = palette, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("SAVED REMINDERS (${reminders.size})", Modifier.weight(1f), color = palette, fontWeight = FontWeight.Bold)
+                    Text("Refresh", color = palette, fontSize = 11.sp, modifier = Modifier.clickable {
+                        reminders.clear()
+                        reminders.addAll(onRefreshReminders())
+                        reminderStatus = "Reminder list refreshed."
+                    }.padding(6.dp))
+                }
                 if (reminders.isEmpty()) Text("No upcoming reminders.", color = Muted, fontSize = 11.sp)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(reminders.sortedBy { it.triggerAt }) { item ->
