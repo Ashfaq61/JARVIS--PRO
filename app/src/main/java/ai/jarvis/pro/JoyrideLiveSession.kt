@@ -1,6 +1,10 @@
 package ai.jarvis.pro
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.AudioFocusRequest
+import android.media.AudioAttributes
+import android.os.Build
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
@@ -47,11 +51,90 @@ class JoyrideLiveSession(
     @Volatile private var captureThread: Thread? = null
     @Volatile private var echoCanceler: AcousticEchoCanceler? = null
     @Volatile private var noiseSuppressor: NoiseSuppressor? = null
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    @Volatile private var previousAudioMode = AudioManager.MODE_NORMAL
+    @Volatile private var previousSpeakerphone = false
+    @Volatile private var audioFocusRequest: AudioFocusRequest? = null
+    @Volatile private var audioFocusHeld = false
 
     fun isRunning(): Boolean = running.get()
     fun isMuted(): Boolean = muted.get()
     fun isReady(): Boolean = ready.get()
     fun isPlaybackMuted(): Boolean = playbackMuted.get()
+    fun isSpeakerphoneOn(): Boolean = audioManager.isSpeakerphoneOn
+
+    /** Switch between loudspeaker and handset route while preserving the live session. */
+    fun setSpeakerphone(value: Boolean): Boolean {
+        if (!running.get()) return false
+        return try {
+            audioManager.isSpeakerphoneOn = value
+            onStatus(if (value) "Audio output routed to phone speaker." else "Audio output routed to earpiece or connected headset.")
+            true
+        } catch (e: Exception) {
+            onStatus("Could not change audio route: " + (e.message ?: "audio route unavailable"))
+            false
+        }
+    }
+
+    private fun acquireVoiceAudioFocus() {
+        previousAudioMode = audioManager.mode
+        previousSpeakerphone = audioManager.isSpeakerphoneOn
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        audioManager.isSpeakerphoneOn = true
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    muted.set(true)
+                    playbackMuted.set(true)
+                    try { player?.setVolume(0f) } catch (_: Exception) {}
+                    onStatus("Audio focus lost. JARVIS microphone and speaker paused for another audio app.")
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    playbackMuted.set(true)
+                    try { player?.setVolume(0f) } catch (_: Exception) {}
+                    onStatus("Another app needs audio focus. JARVIS speaker temporarily muted.")
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    playbackMuted.set(false)
+                    try { player?.setVolume(1f) } catch (_: Exception) {}
+                    onStatus("JARVIS audio focus restored. Use microphone mute if you want to pause input.")
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener(listener)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(true)
+                .build()
+            audioFocusRequest = request
+            audioFocusHeld = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            audioFocusHeld = audioManager.requestAudioFocus(listener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+        if (!audioFocusHeld) onStatus("Could not obtain audio focus; another app may be using audio.")
+    }
+
+    private fun releaseVoiceAudioFocus() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {}
+        audioFocusRequest = null
+        audioFocusHeld = false
+        try { audioManager.isSpeakerphoneOn = previousSpeakerphone } catch (_: Exception) {}
+        try { audioManager.mode = previousAudioMode } catch (_: Exception) {}
+    }
 
     /** Mute only JARVIS speaker output; microphone upload remains unchanged. */
     fun setPlaybackMuted(value: Boolean): Boolean {
@@ -72,6 +155,7 @@ class JoyrideLiveSession(
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        acquireVoiceAudioFocus()
         connectionTimeout = timeoutExecutor.schedule({
             if (running.get() && !ready.get()) {
                 onStatus("Live connection timed out. Check internet and Gemini API access, then try again.")
@@ -260,6 +344,7 @@ class JoyrideLiveSession(
         connectionTimeout?.cancel(true)
         connectionTimeout = null
         timeoutExecutor.shutdownNow()
+        releaseVoiceAudioFocus()
         try { socket?.close(1000, "User ended JARVIS Live session") } catch (_: Exception) {}
         socket = null
         try { recorder?.stop() } catch (_: Exception) {}
