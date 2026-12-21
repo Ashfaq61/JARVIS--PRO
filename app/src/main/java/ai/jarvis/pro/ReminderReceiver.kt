@@ -15,6 +15,20 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(EXTRA_ID, 0)
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "JARVIS reminder" }
+        // Remove a fired reminder from persistent storage so it is not restored on reboot.
+        try {
+            val prefs = context.getSharedPreferences("jarvis_reminders", Context.MODE_PRIVATE)
+            val raw = prefs.getString("items", null)
+            if (raw != null) {
+                val source = org.json.JSONArray(raw)
+                val remaining = org.json.JSONArray()
+                for (i in 0 until source.length()) {
+                    val item = source.optJSONObject(i) ?: continue
+                    if (item.optInt("id") != id) remaining.put(item)
+                }
+                prefs.edit().putString("items", remaining.toString()).apply()
+            }
+        } catch (_: Exception) { }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "JARVIS reminders", NotificationManager.IMPORTANCE_HIGH))
