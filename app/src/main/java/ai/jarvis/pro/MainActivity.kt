@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setContent {
             JarvisScreen(
                 onSpeak = { speakWithElevenLabs(it) },
+                onAskAi = { prompt, result -> askAi(prompt, result) },
                 elevenLabsKey = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("elevenlabs_api_key", "").orEmpty(),
                 onElevenLabsKeyChange = { key -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("elevenlabs_api_key", key.trim()).apply() },
                 providerApiKeys = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").associateWith { provider ->
@@ -176,6 +177,74 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) {
                 runOnUiThread { speak(text) }
             } finally { connection?.disconnect() }
+        }
+    }
+
+    private fun askAi(prompt: String, callback: (String) -> Unit) {
+        val prefs = getSharedPreferences("jarvis_ai", MODE_PRIVATE)
+        val providers = listOf(
+            Triple("Gemini", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", "gemini"),
+            Triple("Groq", "https://api.groq.com/openai/v1/chat/completions", "openai"),
+            Triple("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "openai"),
+            Triple("DeepSeek", "https://api.deepseek.com/chat/completions", "openai"),
+            Triple("Hugging Face", "https://router.huggingface.co/v1/chat/completions", "openai")
+        )
+        val available = providers.mapNotNull { p ->
+            val key = prefs.getString("key_${p.first}", "").orEmpty()
+            if (key.isBlank()) null else Triple(p, key, p.first)
+        }
+        if (available.isEmpty()) {
+            callback("AI key missing hai. Settings mein kisi AI provider ki API key save karein.")
+            return
+        }
+        voiceExecutor.execute {
+            var answer: String? = null
+            val failures = mutableListOf<String>()
+            for ((provider, key, name) in available) {
+                var connection: HttpURLConnection? = null
+                try {
+                    val (config, mode) = provider
+                    val requestUrl = if (mode == "gemini") URL(config + "?key=" + Uri.encode(key)) else URL(config)
+                    connection = (requestUrl.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"; connectTimeout = 15000; readTimeout = 45000; doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        if (mode == "openai") setRequestProperty("Authorization", "Bearer $key")
+                    }
+                    val body = if (mode == "gemini") {
+                        JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", prompt)))))
+                            .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 700)).toString()
+                    } else {
+                        val model = when (name) {
+                            "Groq" -> "llama-3.3-70b-versatile"
+                            "OpenRouter" -> "openrouter/auto"
+                            "DeepSeek" -> "deepseek-chat"
+                            else -> "Qwen/Qwen2.5-7B-Instruct"
+                        }
+                        JSONObject().put("model", model)
+                            .put("messages", org.json.JSONArray()
+                                .put(JSONObject().put("role", "system").put("content", "You are JARVIS, a helpful assistant. Reply in the user's language, including Urdu or Roman Urdu when appropriate."))
+                                .put(JSONObject().put("role", "user").put("content", prompt)))
+                            .put("temperature", 0.7).put("max_tokens", 700).toString()
+                    }
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                    val json = JSONObject(response)
+                    val text = if (mode == "gemini") {
+                        json.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+                            ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+                    } else {
+                        json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                    }
+                    if (text.isNotBlank()) { answer = text.trim(); break }
+                    throw IllegalStateException("Empty response")
+                } catch (e: Exception) {
+                    failures.add("$name: ${e.message ?: "request failed"}")
+                } finally { connection?.disconnect() }
+            }
+            runOnUiThread { callback(answer ?: "AI response nahi mila. " + failures.joinToString(" | ")) }
         }
     }
 
@@ -271,6 +340,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 @Composable
 private fun JarvisScreen(
     onSpeak: (String) -> Unit,
+    onAskAi: (String, (String) -> Unit) -> Unit,
     elevenLabsKey: String,
     onElevenLabsKeyChange: (String) -> Unit,
     providerApiKeys: Map<String, String>,
@@ -321,13 +391,10 @@ private fun JarvisScreen(
             messages.add(ChatLine(true, "Opening $command. Android may ask you to confirm or grant access."))
             onTool(command)
         } else {
-            val reply = when {
-                lower.contains("hello") || lower.contains("salam") -> "Wa alaikum assalam. I am ready."
-                lower.contains("help") -> "I can open supported Android tools, search the web, set alarms and timers, and use speech input. AI answers require a configured AI provider."
-                else -> "I received your message. This build has voice recognition and Android tools, but a connected AI model is not configured yet."
+            onAskAi(clean) { reply ->
+                messages.add(ChatLine(true, reply))
+                onSpeak(reply)
             }
-            messages.add(ChatLine(true, reply))
-            onSpeak(reply)
         }
         input = ""
     }
