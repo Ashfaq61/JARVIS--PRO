@@ -45,6 +45,12 @@ class NawaOfflineTts(context: Context) {
         } } }
     }
 
+    @Synchronized
+    fun close() {
+        try { session?.close() } catch (_: Exception) { }
+        session = null
+    }
+
     private fun createSession(): OrtSession {
         val options = OrtSession.SessionOptions()
         options.setIntraOpNumThreads(2)
