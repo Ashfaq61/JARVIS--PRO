@@ -75,6 +75,7 @@ private val toolGroups = listOf(
         JarvisTool("WhatsApp", "Open WhatsApp", "whatsapp"),
         JarvisTool("Send message", "Open SMS composer", "sms"),
         JarvisTool("Phone dialer", "Place a call with confirmation", "dial"),
+        JarvisTool("Call assistant setup", "Request default phone app role", "call_role"),
         JarvisTool("YouTube", "Open YouTube", "youtube"),
         JarvisTool("Email", "Open email app", "email"),
         JarvisTool("Calendar", "Create a calendar event", "calendar"),
@@ -444,6 +445,7 @@ private fun JarvisScreen(
             "open camera" in lower -> "camera"
             "open maps" in lower || "location" in lower -> "maps"
             "open calculator" in lower -> "calculator"
+            "call assistant" in lower || "default phone" in lower -> "call_role"
             "expense" in lower || "kharcha" in lower -> "expenses"
             "translate" in lower -> "translate"
             else -> null
@@ -591,6 +593,8 @@ private fun JarvisScreen(
                 Text("PAKISTANI URDU VOICE LIBRARIES", color = palette, fontWeight = FontWeight.Bold)
                 Text("Tiny Urdu: Roman Urdu male voice (21 MB ONNX). Nawa: Urdu script male/female voices (offline ONNX CPU). Both are identified for integration; ONNX inference and phonemizer are not yet wired into playback. ElevenLabs and Android TTS remain active.", color = Muted, fontSize = 11.sp)
                 Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
+                Button(onClick = { onTool("call_role") }, modifier = Modifier.fillMaxWidth()) { Text("Set JARVIS as default phone app") }
+                Text("Android will show its own confirmation. You can decline or switch back to your previous phone app in system settings.", color = Muted, fontSize = 10.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Request speakerphone on active calls", color = Color.White)
