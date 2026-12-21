@@ -33,6 +33,7 @@ class JoyrideLiveSession(
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
     private val muted = AtomicBoolean(false)
+    private val playbackMuted = AtomicBoolean(false)
     private val timeoutExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "JoyrideSessionLimit").apply { isDaemon = true } }
     @Volatile private var sessionTimeout: ScheduledFuture<*>? = null
     @Volatile private var connectionTimeout: ScheduledFuture<*>? = null
@@ -49,6 +50,17 @@ class JoyrideLiveSession(
 
     fun isRunning(): Boolean = running.get()
     fun isMuted(): Boolean = muted.get()
+    fun isReady(): Boolean = ready.get()
+    fun isPlaybackMuted(): Boolean = playbackMuted.get()
+
+    /** Mute only JARVIS speaker output; microphone upload remains unchanged. */
+    fun setPlaybackMuted(value: Boolean): Boolean {
+        if (!running.get()) return false
+        playbackMuted.set(value)
+        try { player?.setVolume(if (value) 0f else 1f) } catch (_: Exception) {}
+        onStatus(if (value) "JARVIS speaker muted. Microphone input is unchanged." else "JARVIS speaker unmuted.")
+        return true
+    }
 
     /** Mute pauses microphone upload while keeping the live conversation connected. */
     fun setMuted(value: Boolean): Boolean {
@@ -229,6 +241,7 @@ class JoyrideLiveSession(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
                 player = output
+                output.setVolume(if (playbackMuted.get()) 0f else 1f)
                 output.play()
             }
             output.write(bytes, 0, bytes.size)
@@ -241,6 +254,7 @@ class JoyrideLiveSession(
         if (!running.getAndSet(false)) return
         ready.set(false)
         muted.set(false)
+        playbackMuted.set(false)
         sessionTimeout?.cancel(true)
         sessionTimeout = null
         connectionTimeout?.cancel(true)
