@@ -156,11 +156,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onVoiceLanguageChange = { language -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("recognition_language", language).apply() },
                 onListen = { language, callback -> startListening(language, callback) },
                 onTool = { action -> runTool(action) },
-                onScheduleReminder = { title, minutes ->
+                onScheduleReminder = { id, title, minutes ->
                     if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2027)
                     }
-                    val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
                     ReminderReceiver.schedule(this, id, title, minutes)
                 },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
@@ -545,7 +544,7 @@ private fun JarvisScreen(
     onVoiceLanguageChange: (String) -> Unit,
     onListen: (String, (String) -> Unit) -> Unit,
     onTool: (String) -> Unit,
-    onScheduleReminder: (String, Int) -> Unit,
+    onScheduleReminder: (Int, String, Int) -> Unit,
     callAssistantEnabled: Boolean,
     onCallAssistantChange: (Boolean) -> Unit,
     initialTheme: String,
@@ -872,7 +871,7 @@ private fun JarvisScreen(
                     if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) {
                         val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
                         val entry = ReminderLine(id, reminderTitle.trim(), System.currentTimeMillis() + minutes * 60_000L)
-                        onScheduleReminder(entry.title, minutes)
+                        onScheduleReminder(entry.id, entry.title, minutes)
                         reminders.add(entry)
                         onSaveReminders(reminders.toList())
                         reminderStatus = "Scheduled: ${entry.title} in $minutes minute(s)."
