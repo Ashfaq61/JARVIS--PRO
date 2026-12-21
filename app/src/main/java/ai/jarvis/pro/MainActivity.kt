@@ -669,6 +669,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onStop() {
+        // Privacy-first: microphone streaming ends whenever JARVIS leaves the foreground.
+        joyrideLive?.stop()
+        joyrideLive = null
+        super.onStop()
+    }
+
     override fun onDestroy() {
         try { unregisterReceiver(screenCaptureReceiver) } catch (_: Exception) {}
         recognizer?.destroy()
