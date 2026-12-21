@@ -157,11 +157,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onVoiceLanguageChange = { language -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("recognition_language", language).apply() },
                 onListen = { language, callback -> startListening(language, callback) },
                 onTool = { action -> runTool(action) },
-                onScheduleReminder = { id, title, minutes ->
+                onScheduleReminder = { id, title, triggerAt ->
                     if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2027)
                     }
-                    ReminderReceiver.schedule(this, id, title, minutes)
+                    ReminderReceiver.scheduleAt(this, id, title, triggerAt)
                 },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
                 onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("speaker_route_enabled", enabled).apply() },
@@ -546,7 +546,7 @@ private fun JarvisScreen(
     onVoiceLanguageChange: (String) -> Unit,
     onListen: (String, (String) -> Unit) -> Unit,
     onTool: (String) -> Unit,
-    onScheduleReminder: (Int, String, Int) -> Unit,
+    onScheduleReminder: (Int, String, Long) -> Unit,
     callAssistantEnabled: Boolean,
     onCallAssistantChange: (Boolean) -> Unit,
     initialTheme: String,
@@ -561,6 +561,8 @@ private fun JarvisScreen(
     var reminderTitle by remember { mutableStateOf("") }
     var reminderMinutes by remember { mutableStateOf("10") }
     var reminderStatus by remember { mutableStateOf("") }
+    var reminderTriggerAt by remember { mutableStateOf<Long?>(null) }
+    val reminderPickerContext = androidx.compose.ui.platform.LocalContext.current
     val reminders = remember { mutableStateListOf<ReminderLine>().apply { addAll(savedReminders) } }
     var showClearRemindersDialog by remember { mutableStateOf(false) }
     var noteTitle by remember { mutableStateOf("") }
@@ -868,18 +870,59 @@ private fun JarvisScreen(
                 Text("LOCAL REMINDERS", color = palette, fontWeight = FontWeight.Bold)
                 Text("Create a reminder on this phone. JARVIS schedules a local Android notification; internet and paid APIs are not needed. Android battery settings may affect delivery timing.", color = Muted, fontSize = 11.sp)
                 OutlinedTextField(value = reminderTitle, onValueChange = { reminderTitle = it }, label = { Text("What should I remind you?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(value = reminderMinutes, onValueChange = { reminderMinutes = it.filter { ch -> ch.isDigit() }.take(6) }, label = { Text("Remind me in how many minutes?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = reminderMinutes, onValueChange = { reminderMinutes = it.filter { ch -> ch.isDigit() }.take(6) }, label = { Text("Or remind me in minutes (1–525600)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedButton(onClick = {
+                    val now = java.util.Calendar.getInstance()
+                    val dateDialog = android.app.DatePickerDialog(
+                        reminderPickerContext,
+                        { _, year, month, day ->
+                            val chosen = java.util.Calendar.getInstance().apply {
+                                set(java.util.Calendar.YEAR, year)
+                                set(java.util.Calendar.MONTH, month)
+                                set(java.util.Calendar.DAY_OF_MONTH, day)
+                            }
+                            android.app.TimePickerDialog(
+                                reminderPickerContext,
+                                { _, hour, minute ->
+                                    chosen.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                                    chosen.set(java.util.Calendar.MINUTE, minute)
+                                    chosen.set(java.util.Calendar.SECOND, 0)
+                                    chosen.set(java.util.Calendar.MILLISECOND, 0)
+                                    reminderTriggerAt = chosen.timeInMillis
+                                },
+                                now.get(java.util.Calendar.HOUR_OF_DAY),
+                                now.get(java.util.Calendar.MINUTE),
+                                true
+                            ).show()
+                        },
+                        now.get(java.util.Calendar.YEAR),
+                        now.get(java.util.Calendar.MONTH),
+                        now.get(java.util.Calendar.DAY_OF_MONTH)
+                    )
+                    dateDialog.datePicker.minDate = System.currentTimeMillis()
+                    dateDialog.show()
+                }, modifier = Modifier.fillMaxWidth()) { Text("Choose date and time") }
+                reminderTriggerAt?.let { selected ->
+                    Text("Selected: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(selected))}", color = palette, fontSize = 11.sp)
+                }
                 Button(onClick = {
+                    val selectedAt = reminderTriggerAt
                     val minutes = reminderMinutes.toIntOrNull()
-                    if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) {
+                    val triggerAt = when {
+                        selectedAt != null && selectedAt > System.currentTimeMillis() -> selectedAt
+                        selectedAt == null && minutes != null && minutes in 1..525600 -> System.currentTimeMillis() + minutes * 60_000L
+                        else -> null
+                    }
+                    if (reminderTitle.isNotBlank() && triggerAt != null) {
                         val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
-                        val entry = ReminderLine(id, reminderTitle.trim(), System.currentTimeMillis() + minutes * 60_000L)
-                        onScheduleReminder(entry.id, entry.title, minutes)
+                        val entry = ReminderLine(id, reminderTitle.trim(), triggerAt)
+                        onScheduleReminder(entry.id, entry.title, triggerAt)
                         reminders.add(entry)
                         onSaveReminders(reminders.toList())
-                        reminderStatus = "Scheduled: ${entry.title} in $minutes minute(s)."
+                        reminderStatus = "Scheduled: ${entry.title} for ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(triggerAt))}."
                         reminderTitle = ""
-                    } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes."
+                        reminderTriggerAt = null
+                    } else reminderStatus = "Choose a future date/time or enter a delay from 1 to 525600 minutes."
                 }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }
                 if (reminderStatus.isNotBlank()) Text(reminderStatus, color = palette, fontSize = 12.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
