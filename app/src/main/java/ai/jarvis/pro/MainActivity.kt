@@ -109,8 +109,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onSpeak = { speak(it) },
                 onListen = { callback -> startListening(callback) },
                 onTool = { action -> runTool(action) },
-                callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("manual_ai_call_enabled", false),
-                onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("manual_ai_call_enabled", enabled).apply() }
+                callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
+                onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("speaker_route_enabled", enabled).apply() }
             )
         }
     }
@@ -226,6 +226,7 @@ private fun JarvisScreen(
     var page by remember { mutableStateOf("Home") }
     var themeName by remember { mutableStateOf("Neon") }
     var listening by remember { mutableStateOf(false) }
+    var speakerRouteEnabled by remember { mutableStateOf(callAssistantEnabled) }
     val messages = remember { mutableStateListOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) }
     val palette = when (themeName) {
         "Red" -> Color(0xFFFF4D64)
@@ -366,16 +367,15 @@ private fun JarvisScreen(
                     Divider(color = Panel)
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("AI CALL ASSISTANT • MANUAL MODE", color = palette, fontWeight = FontWeight.Bold)
+                Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Enable call auto-answer", color = Color.White)
-                        Text("Only while this switch is ON and JARVIS has Android Phone role.", color = Muted, fontSize = 10.sp)
+                        Text("Request speakerphone on active calls", color = Color.White)
+                        Text("Only changes audio route; it does not answer calls.", color = Muted, fontSize = 10.sp)
                     }
-                    Switch(checked = callAssistantEnabled, onCheckedChange = onCallAssistantChange)
+                    Switch(checked = speakerRouteEnabled, onCheckedChange = { enabled -> speakerRouteEnabled = enabled; onCallAssistantChange(enabled) })
                 }
-                Button(onClick = { onTool("call_role") }) { Text("Set JARVIS as default phone app") }
-                Text("LIMITATION: Android public cellular-call APIs can answer/manage calls but do not provide ordinary apps with live call audio for an AI conversation. This switch does not enable AI conversation or caller disclosure. Keep it OFF until you understand this limitation.", color = Muted, fontSize = 11.sp)
+                Text("LIMITATION: This prototype only requests speaker routing after a call is active. It does not capture cellular-call audio, transcribe the caller, speak AI replies, or auto-answer. Android may reject speaker routing unless JARVIS is the eligible default phone app. A caller-disclosure and consent step must be built before any AI conversation can start.", color = Muted, fontSize = 11.sp)
                 Text("Permissions are requested by Android when a feature needs them. Screen control, background listening, phone actions and private data access are not enabled silently.", color = Muted, fontSize = 12.sp)
                 Text("AI provider and Joyride/Skydive access must be configured separately. No paid service is bundled.", color = Muted, fontSize = 12.sp)
             } else if (page == "Chat") {
