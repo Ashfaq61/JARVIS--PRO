@@ -1015,13 +1015,13 @@ private fun JarvisScreen(
                 OutlinedButton(
                     onClick = {
                         val rows = buildString {
-                            append("Date,Expense,Category,Amount PKR\\n")
+                            append("Date,Expense,Category,Amount PKR\n")
                             expenses.sortedBy { it.createdAt }.forEach { item ->
                                 val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(item.createdAt))
                                 append(csvCell(date)).append(',')
                                 append(csvCell(item.title)).append(',')
                                 append(csvCell(item.category)).append(',')
-                                append(item.amount).append('\\n')
+                                append(item.amount).append('\n')
                             }
                         }
                         val share = Intent(Intent.ACTION_SEND).apply {
