@@ -103,22 +103,87 @@ class NawaOfflineTts(context: Context) {
     }
 
     private fun normalizeUrdu(source: String): String {
-        val text = Normalizer.normalize(source, Normalizer.Form.NFKC)
-            .replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('ه', 'ہ')
-            .replace('ە', 'ہ').replace('ـ', ' ')
-            .replace('\u200c', ' ').replace('\u200d', ' ')
+        var text = Normalizer.normalize(source, Normalizer.Form.NFKC)
+        text = Normalizer.normalize(text, Normalizer.Form.NFC)
+        val charMap = mapOf(
+            'ي' to 'ی', 'ى' to 'ی', 'ك' to 'ک', 'ه' to 'ہ', 'ە' to 'ہ',
+            'ة' to 'ۃ', 'ۀ' to 'ۂ', 'ـ' to ' ', '\u200c' to ' ',
+            '\u200d' to ' ', '\u200e' to ' ', '\u200f' to ' ', '\ufeff' to ' ', '\u00a0' to ' '
+        )
+        text = buildString { text.forEach { append(charMap[it] ?: it) } }
+        val digitChars = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹"
+        text = buildString {
+            text.forEach { c ->
+                val idx = digitChars.indexOf(c)
+                if (idx in 0..9) append(('0'.code + idx).toChar())
+                else if (idx in 10..19) append(('0'.code + idx - 10).toChar())
+                else append(c)
+            }
+        }
+        val diacritics = "ًٌٍَُِّْٰٕٖٓٗ٘"
+        text = text.filterNot { it in diacritics }
+        val numberPattern = Regex("\\d+(?:,\\d{3})*(?:\\.\\d+)?")
+        text = numberPattern.replace(text) { match -> " ${expandNumber(match.value)} " }
+        val punctuation = mapOf(
+            '۔' to '۔', '.' to '۔', '؟' to '؟', '?' to '؟', '!' to '!',
+            '،' to '،', ',' to '،', '؛' to '،', ';' to '،', ':' to '،',
+            '٫' to '،', '–' to '،', '—' to '،', '…' to '۔'
+        )
         val out = StringBuilder()
         text.forEach { c ->
             when {
-                c in '۰'..'۹' -> out.append(' ').append(('۰'..'۹').indexOf(c)).append(' ')
-                c in '٠'..'٩' -> out.append(' ').append(('٠'..'٩').indexOf(c)).append(' ')
-                c in "۔.!؟?,،؛:;" -> out.append(if (c == '?' || c == '؟') " ؟ " else if (c == '!') " ! " else " ۔ ")
+                punctuation.containsKey(c) -> out.append(' ').append(punctuation[c]).append(' ')
+                c in "()[]{}\"'«»“”‘’*/\\_٭﴾﴿-" -> out.append(' ')
+                isUrduLetter(c) -> out.append(c)
                 c.isWhitespace() -> out.append(' ')
-                c.code in 0x0621..0x063A || c.code in 0x0641..0x064A || c in "ٹپچڈڑژکگںھہۂۃیےۓآؤئ" -> out.append(c)
-                c in '0'..'9' -> out.append(' ')
                 else -> out.append(' ')
             }
         }
         return out.toString().replace(Regex("\\s+"), " ").trim()
+            .replace(Regex(" ([۔،؟!])"), "$1")
+            .replace(Regex("([۔،؟!])(?:[۔،؟!])+"), "$1")
+            .trim(' ', '۔', '،', '؟', '!')
     }
-}
+
+    private fun isUrduLetter(c: Char): Boolean {
+        val cp = c.code
+        return cp in 0x0621..0x063A || cp in 0x0641..0x064A ||
+            c in "ٹپچڈڑژکگںھہۂۃیےۓٴآأؤئ" ||
+            (cp in 0x0671..0x06D3 && Character.getType(c) == Character.UPPERCASE_LETTER.toInt() ||
+             cp in 0x0671..0x06D3 && Character.getType(c) == Character.LOWERCASE_LETTER.toInt())
+    }
+
+    private fun expandNumber(raw: String): String {
+        val value = raw.replace(",", "")
+        val units = listOf(
+            "صفر","ایک","دو","تین","چار","پانچ","چھ","سات","آٹھ","نو","دس","گیارہ","بارہ","تیرہ",
+            "چودہ","پندرہ","سولہ","سترہ","اٹھارہ","انیس","بیس","اکیس","بائیس","تئیس","چوبیس",
+            "پچیس","چھبیس","ستائیس","اٹھائیس","انتیس","تیس","اکتیس","بتیس","تینتیس","چونتیس",
+            "پینتیس","چھتیس","سینتیس","اڑتیس","انتالیس","چالیس","اکتالیس","بیالیس","تینتالیس",
+            "چوالیس","پینتالیس","چھیالیس","سینتالیس","اڑتالیس","انچاس","پچاس","اکاون","باون",
+            "ترپن","چوون","پچپن","چھپن","ستاون","اٹھاون","انسٹھ","ساٹھ","اکسٹھ","باسٹھ",
+            "تریسٹھ","چونسٹھ","پینسٹھ","چھیاسٹھ","سڑسٹھ","اڑسٹھ","انہتر","ستر","اکہتر","بہتر",
+            "تہتر","چوہتر","پچھتر","چھہتر","ستتر","اٹھہتر","انااسی","اسی","اکیاسی","بیاسی",
+            "تراسی","چوراسی","پچاسی","چھیاسی","ستاسی","اٹھاسی","نواسی","نوے","اکانوے","بانوے",
+            "ترانوے","چورانوے","پچانوے","چھیانوے","ستانوے","اٹھانوے","ننانوے"
+        )
+        fun words(n: Long): String {
+            if (n < 100) return units[n.toInt()]
+            val scales = listOf(1_000_000_000L to "ارب", 10_000_000L to "کروڑ", 100_000L to "لاکھ", 1_000L to "ہزار", 100L to "سو")
+            for ((scale, word) in scales) if (n >= scale) {
+                val head = n / scale
+                val rest = n % scale
+                return words(head) + " " + word + if (rest == 0L) "" else " " + words(rest)
+            }
+            return ""
+        }
+        return try {
+            if ('.' in value) {
+                val parts = value.split('.', limit = 2)
+                val whole = words((parts[0].ifBlank { "0" }).toLong())
+                whole + " اعشاریہ " + parts[1].map { units[it.digitToInt()] }.joinToString(" ")
+            } else if (value.length > 12 || (value.length > 1 && value.startsWith('0'))) {
+                value.map { units[it.digitToInt()] }.joinToString(" ")
+            } else words(value.toLong())
+        } catch (_: Exception) { " " }
+    }}
