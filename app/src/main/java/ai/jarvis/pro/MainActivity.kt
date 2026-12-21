@@ -541,7 +541,7 @@ private fun JarvisScreen(
     var providerKeys by remember { mutableStateOf(providerApiKeys) }
     var preferredProvider by remember { mutableStateOf(initialPreferredProvider) }
     val providerModels = mapOf("Gemini" to "gemini-2.5-flash", "Groq" to "llama-3.3-70b-versatile", "OpenRouter" to "openrouter/auto", "DeepSeek" to "deepseek-chat", "Hugging Face" to "auto (provider-routed)")
-    val selectedProvider = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").firstOrNull { !providerKeys[it].isNullOrBlank() }
+    val selectedProvider = if (preferredProvider != "Auto" && !providerKeys[preferredProvider].isNullOrBlank()) preferredProvider else listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").firstOrNull { !providerKeys[it].isNullOrBlank() }
     val messages = remember { mutableStateListOf<ChatLine>().apply {
         addAll(savedMessages.ifEmpty { listOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) })
     } }
