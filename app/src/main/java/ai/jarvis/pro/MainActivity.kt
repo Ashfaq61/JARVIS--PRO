@@ -344,9 +344,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "ai_setup" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ashfaq61/JARVIS--PRO")))
             "joyride" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fundotinc/joyride")))
             "call_role" -> { if (android.os.Build.VERSION.SDK_INT >= 29) { val manager = getSystemService(RoleManager::class.java); if (manager.isRoleAvailable(RoleManager.ROLE_DIALER) && !manager.isRoleHeld(RoleManager.ROLE_DIALER)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 2026) else speak("JARVIS is already the default phone app, or this role is unavailable.") } else openIntent(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-            "coding", "terminal" -> speak("The coding studio and safe terminal are planned modules. No shell commands are executed by this starter build.")
-            "memory" -> speak("Conversation is held in this running session. Persistent encrypted memory is not yet implemented.")
-            "expenses" -> speak("Expense tracking module is planned. Do not enter sensitive financial details in this starter build.")
+            "coding", "terminal" -> speak("Coding studio and terminal are not implemented yet. JARVIS does not execute shell commands.")
+            "memory" -> speak("The last 50 chat messages are stored locally in app preferences. Cloud sync and encrypted storage are not enabled.")
+            "expenses" -> speak("Expense tracking is not implemented yet. Do not enter sensitive financial details here.")
             "themes", "chat", "voice", "tts" -> speak("Open the relevant JARVIS section from the dashboard.")
             else -> speak("This module is not available yet.")
         }
@@ -548,7 +548,7 @@ private fun JarvisScreen(
                         Text("AUTO MODEL SELECTION", color = palette, fontWeight = FontWeight.Bold)
                         if (selectedProvider == null) Text("No AI key saved. Add a provider key to select its model.", color = Muted, fontSize = 11.sp)
                         else { Text("Selected provider: $selectedProvider", color = Color.White, fontSize = 13.sp); Text("Default model: ${providerModels[selectedProvider]}", color = Muted, fontSize = 11.sp) }
-                        Text("Priority: Gemini → Groq → OpenRouter → DeepSeek → Hugging Face. AI chat runtime integration is still required.", color = Muted, fontSize = 10.sp)
+                        Text("Priority: Gemini → Groq → OpenRouter → DeepSeek → Hugging Face. AI chat uses the configured providers in priority order and falls back when a request fails.", color = Muted, fontSize = 10.sp)
                     }
                 }
                 Text("LOCAL AI MEMORY", color = palette, fontWeight = FontWeight.Bold)
