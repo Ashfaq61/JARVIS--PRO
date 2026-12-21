@@ -116,6 +116,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onSpeak = { speakWithElevenLabs(it) },
                 elevenLabsKey = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("elevenlabs_api_key", "").orEmpty(),
                 onElevenLabsKeyChange = { key -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("elevenlabs_api_key", key.trim()).apply() },
+                providerApiKeys = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").associateWith { provider ->
+                    getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("key_$provider", "").orEmpty()
+                },
+                onProviderKeyChange = { provider, key ->
+                    getSharedPreferences("jarvis_ai", MODE_PRIVATE).edit().putString("key_$provider", key.trim()).apply()
+                },
                 onListen = { callback -> startListening(callback) },
                 onTool = { action -> runTool(action) },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
@@ -267,6 +273,8 @@ private fun JarvisScreen(
     onSpeak: (String) -> Unit,
     elevenLabsKey: String,
     onElevenLabsKeyChange: (String) -> Unit,
+    providerApiKeys: Map<String, String>,
+    onProviderKeyChange: (String, String) -> Unit,
     onListen: ((String) -> Unit) -> Unit,
     onTool: (String) -> Unit,
     callAssistantEnabled: Boolean,
@@ -278,6 +286,9 @@ private fun JarvisScreen(
     var listening by remember { mutableStateOf(false) }
     var speakerRouteEnabled by remember { mutableStateOf(callAssistantEnabled) }
     var elevenKeyInput by remember { mutableStateOf(elevenLabsKey) }
+    var providerKeys by remember { mutableStateOf(providerApiKeys) }
+    val providerModels = mapOf("Gemini" to "gemini-2.5-flash", "Groq" to "llama-3.3-70b-versatile", "OpenRouter" to "openrouter/auto", "DeepSeek" to "deepseek-chat", "Hugging Face" to "auto (provider-routed)")
+    val selectedProvider = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").firstOrNull { !providerKeys[it].isNullOrBlank() }
     val messages = remember { mutableStateListOf(ChatLine(true, "Hello. I am JARVIS PRO. Tap the microphone or choose a tool.")) }
     val palette = when (themeName) {
         "Red" -> Color(0xFFFF4D64)
@@ -424,6 +435,25 @@ private fun JarvisScreen(
                     singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 Button(onClick = { onElevenLabsKeyChange(elevenKeyInput); onSpeak("ElevenLabs voice settings saved") }) { Text("Save ElevenLabs key") }
                 Text("ElevenLabs usage may have free-tier limits and can require a paid plan or credits. API key is stored locally in app preferences; do not share it.", color = Muted, fontSize = 10.sp)
+                Spacer(Modifier.height(18.dp))
+                Text("AI PROVIDER API KEYS", color = palette, fontWeight = FontWeight.Bold)
+                Text("Har provider ki key alag save hoti hai. Auto-select pehli configured key ko priority order mein choose karta hai. Key validity network test ke baghair confirm nahi hoti.", color = Muted, fontSize = 11.sp)
+                listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").forEach { provider ->
+                    OutlinedTextField(value = providerKeys[provider].orEmpty(), onValueChange = { value ->
+                        providerKeys = providerKeys.toMutableMap().also { it[provider] = value }
+                        onProviderKeyChange(provider, value)
+                    }, label = { Text("$provider API key") }, singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("AUTO MODEL SELECTION", color = palette, fontWeight = FontWeight.Bold)
+                        if (selectedProvider == null) Text("No AI key saved. Add a provider key to select its model.", color = Muted, fontSize = 11.sp)
+                        else { Text("Selected provider: $selectedProvider", color = Color.White, fontSize = 13.sp); Text("Default model: ${providerModels[selectedProvider]}", color = Muted, fontSize = 11.sp) }
+                        Text("Priority: Gemini → Groq → OpenRouter → DeepSeek → Hugging Face. AI chat runtime integration is still required.", color = Muted, fontSize = 10.sp)
+                    }
+                }
+                Text("PAKISTANI URDU VOICE LIBRARIES", color = palette, fontWeight = FontWeight.Bold)
+                Text("Tiny Urdu: Roman Urdu male voice (21 MB ONNX). Nawa: Urdu script male/female voices (offline ONNX CPU). Both are identified for integration; ONNX inference and phonemizer are not yet wired into playback. ElevenLabs and Android TTS remain active.", color = Muted, fontSize = 11.sp)
                 Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
