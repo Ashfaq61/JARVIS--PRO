@@ -728,6 +728,9 @@ private fun JarvisScreen(
                     }
                 }
                 Text("Source: github.com/mwzkhalil/nawa-tts • Hugging Face: mahwizzzz/Nawa-TTS. First download needs internet; later synthesis is offline. If download or inference fails, JARVIS falls back to ElevenLabs (if configured) or Android TTS.", color = Muted, fontSize = 10.sp)
+                OutlinedButton(onClick = { onSpeak("السلام علیکم، میں جاروِس ہوں۔ یہ مفت آف لائن اردو آواز کا ٹیسٹ ہے۔") }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Test Urdu voice")
+                }
                 Text("CALL AUDIO • EXPERIMENTAL MODE", color = palette, fontWeight = FontWeight.Bold)
                 Button(onClick = { onTool("call_role") }, modifier = Modifier.fillMaxWidth()) { Text("Set JARVIS as default phone app") }
                 Text("Android will show its own confirmation. You can decline or switch back to your previous phone app in system settings.", color = Muted, fontSize = 10.sp)
