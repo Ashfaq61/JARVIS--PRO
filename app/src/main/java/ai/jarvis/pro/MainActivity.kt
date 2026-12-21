@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     @Volatile private var pendingScreenShareConsent = false
     @Volatile private var joyrideScreenSharing = false
     @Volatile private var screenFrameErrorReported = false
+    @Volatile private var screenSharePromptSent = false
     private var tts: TextToSpeech? = null
     private val voiceExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var pendingScreenQuestion = "Please describe and explain what is visible on my phone screen. Reply in the user language."
@@ -146,7 +147,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             if (image == null || image.isEmpty()) {
                 speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
             } else if (joyrideScreenSharing) {
-                val sent = joyrideLive?.sendScreenFrame(image, "Describe the current screen and help with what the user is doing.") == true
+                val sent = joyrideLive?.sendScreenFrame(image,
+                    "Describe the current screen and help with what the user is doing.",
+                    includeQuestion = !screenSharePromptSent) == true
+                if (sent) screenSharePromptSent = true
                 if (!sent && !screenFrameErrorReported) {
                     screenFrameErrorReported = true
                     speakWithPreferredVoice("Live screen frame send nahi ho saka. Screen sharing stop kar di gayi hai.")
@@ -577,7 +581,6 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 if (session?.isRunning() == true) {
                     val nextMuted = !session.isMuted()
                     session.setMuted(nextMuted)
-                    speakWithPreferredVoice(if (nextMuted) "Microphone mute kar diya gaya hai." else "Microphone unmute kar diya gaya hai.")
                 } else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
             }
             "joyride_tile_help" -> speakWithPreferredVoice("Android Quick Settings panel ko neeche khol kar Edit dabayein, phir available tiles mein JARVIS PRO add karein.")
@@ -673,6 +676,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             .setPositiveButton("Share screen") { _, _ ->
                 pendingScreenShareConsent = true
                 screenFrameErrorReported = false
+                screenSharePromptSent = false
                 val manager = getSystemService(MediaProjectionManager::class.java)
                 startActivityForResult(manager.createScreenCaptureIntent(), 4412)
             }
@@ -681,6 +685,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun stopJoyrideScreenShare() {
         joyrideScreenSharing = false
+        screenSharePromptSent = false
         try { stopService(Intent(this, JoyrideScreenCaptureService::class.java)) } catch (_: Exception) {}
     }
 
