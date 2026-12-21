@@ -137,7 +137,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onListen = { callback -> startListening(callback) },
                 onTool = { action -> runTool(action) },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
-                onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("speaker_route_enabled", enabled).apply() }
+                onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("speaker_route_enabled", enabled).apply() },
+                initialTheme = getSharedPreferences("jarvis_settings", MODE_PRIVATE).getString("theme", "Neon").orEmpty(),
+                onThemeChange = { theme -> getSharedPreferences("jarvis_settings", MODE_PRIVATE).edit().putString("theme", theme).apply() }
             )
         }
     }
@@ -423,7 +425,9 @@ private fun JarvisScreen(
     onListen: ((String) -> Unit) -> Unit,
     onTool: (String) -> Unit,
     callAssistantEnabled: Boolean,
-    onCallAssistantChange: (Boolean) -> Unit
+    onCallAssistantChange: (Boolean) -> Unit,
+    initialTheme: String,
+    onThemeChange: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     var noteTitle by remember { mutableStateOf("") }
@@ -434,7 +438,7 @@ private fun JarvisScreen(
     var expenseCategory by remember { mutableStateOf("General") }
     val expenses = remember { mutableStateListOf<ExpenseLine>().apply { addAll(savedExpenses) } }
     var page by remember { mutableStateOf("Home") }
-    var themeName by remember { mutableStateOf("Neon") }
+    var themeName by remember { mutableStateOf(initialTheme) }
     var listening by remember { mutableStateOf(false) }
     var speakerRouteEnabled by remember { mutableStateOf(callAssistantEnabled) }
     var elevenKeyInput by remember { mutableStateOf(elevenLabsKey) }
@@ -580,7 +584,7 @@ private fun JarvisScreen(
             } else if (page == "Themes" || page == "Settings") {
                 Text("APPEARANCE", color = palette, fontWeight = FontWeight.Bold)
                 listOf("Neon", "Red", "White", "Sunset", "Emerald", "Rose Gold").forEach { name ->
-                    Row(Modifier.fillMaxWidth().clickable { themeName = name }.padding(12.dp),
+                    Row(Modifier.fillMaxWidth().clickable { themeName = name; onThemeChange(name) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f), color = Color.White)
                         Text(if (themeName == name) "ACTIVE" else "APPLY", color = palette, fontSize = 11.sp)
