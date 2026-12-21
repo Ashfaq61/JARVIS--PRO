@@ -85,6 +85,9 @@ private val toolGroups = listOf(
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
         JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
         JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
+        JarvisTool("Joyride speaker mute", "Mute or resume JARVIS voice output independently", "joyride_speaker_mute"),
+        JarvisTool("Joyride reconnect", "Restart the live connection after a network interruption", "joyride_reconnect"),
+        JarvisTool("Joyride session status", "Check live connection, mic, speaker and screen-share state", "joyride_status"),
         JarvisTool("Joyride live screen share", "Share screen frames with active Live session (1 FPS)", "joyride_screen_share"),
         JarvisTool("JARVIS Quick Settings tile", "Add the JARVIS shortcut from Android tile editor", "joyride_tile_help"),
         JarvisTool("Joyride controls", "Enable JARVIS navigation accessibility", "joyride"),
@@ -597,6 +600,29 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     val nextMuted = !session.isMuted()
                     session.setMuted(nextMuted)
                 } else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
+            "joyride_speaker_mute" -> {
+                val session = joyrideLive
+                if (session?.isRunning() == true) session.setPlaybackMuted(!session.isPlaybackMuted())
+                else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
+            "joyride_reconnect" -> {
+                if (joyrideLive?.isRunning() == true) {
+                    speakWithPreferredVoice("JARVIS Live connection dobara shuru kar raha hai. Microphone stream reconnect ke baad chalegi.")
+                    startJoyrideLiveSession()
+                } else speakWithPreferredVoice("Koi active Live session nahi. Pehle Joyride Live Voice start karein.")
+            }
+            "joyride_status" -> {
+                val session = joyrideLive
+                val liveState = when {
+                    session?.isRunning() != true -> "Live voice band hai."
+                    !session.isReady() -> "Live voice connection abhi connect ho rahi hai."
+                    else -> "Live voice connected hai."
+                }
+                val micState = if (session?.isMuted() == true) "Microphone muted hai." else "Microphone unmuted hai."
+                val speakerState = if (session?.isPlaybackMuted() == true) "Speaker muted hai." else "Speaker unmuted hai."
+                val screenState = if (joyrideScreenSharing) "Screen sharing on hai." else "Screen sharing off hai."
+                speakWithPreferredVoice(liveState + " " + micState + " " + speakerState + " " + screenState)
             }
             "joyride_tile_help" -> speakWithPreferredVoice("Android Quick Settings panel ko neeche khol kar Edit dabayein, phir available tiles mein JARVIS PRO add karein.")
             "joyride_screen_share" -> toggleJoyrideScreenShare()
