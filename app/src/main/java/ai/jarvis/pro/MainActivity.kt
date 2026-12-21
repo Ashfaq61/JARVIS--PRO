@@ -85,6 +85,7 @@ private val toolGroups = listOf(
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
         JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
         JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
+        JarvisTool("Joyride live screen share", "Share screen frames with active Live session (1 FPS)", "joyride_screen_share"),
         JarvisTool("JARVIS Quick Settings tile", "Add the JARVIS shortcut from Android tile editor", "joyride_tile_help"),
         JarvisTool("Joyride controls", "Enable JARVIS navigation accessibility", "joyride"),
         JarvisTool("Joyride: Back", "Perform Android Back action", "joyride_back"),
@@ -133,6 +134,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var joyrideLive: JoyrideLiveSession? = null
     private var pendingJoyrideLiveStart = false
+    @Volatile private var pendingScreenShareConsent = false
+    @Volatile private var joyrideScreenSharing = false
+    @Volatile private var screenFrameErrorReported = false
     private var tts: TextToSpeech? = null
     private val voiceExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var pendingScreenQuestion = "Please describe and explain what is visible on my phone screen. Reply in the user language."
@@ -141,6 +145,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             val image = intent.getByteArrayExtra(JoyrideScreenCaptureService.EXTRA_JPEG)
             if (image == null || image.isEmpty()) {
                 speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
+            } else if (joyrideScreenSharing) {
+                val sent = joyrideLive?.sendScreenFrame(image, "Describe the current screen and help with what the user is doing.") == true
+                if (!sent && !screenFrameErrorReported) {
+                    screenFrameErrorReported = true
+                    speakWithPreferredVoice("Live screen frame send nahi ho saka. Screen sharing stop kar di gayi hai.")
+                    stopJoyrideScreenShare()
+                }
             } else if (joyrideLive?.sendScreenFrame(image, pendingScreenQuestion) == true) {
                 speakWithPreferredVoice("Aapki ijazat se screen ka aik frame live JARVIS session ko bhej diya gaya hai.")
             } else {
@@ -570,6 +581,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 } else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
             }
             "joyride_tile_help" -> speakWithPreferredVoice("Android Quick Settings panel ko neeche khol kar Edit dabayein, phir available tiles mein JARVIS PRO add karein.")
+            "joyride_screen_share" -> toggleJoyrideScreenShare()
             "joyride_live" -> {
                 if (joyrideLive?.isRunning() == true) {
                     joyrideLive?.stop()
@@ -608,6 +620,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     .setView(questionInput)
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Continue") { _, _ ->
+                        pendingScreenConsent = true
                         pendingScreenQuestion = questionInput.text.toString().trim().ifBlank {
                             "Please describe and explain what is visible on my phone screen. Reply in the user language."
                         }
@@ -643,6 +656,34 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun toggleJoyrideScreenShare() {
+        if (joyrideScreenSharing) {
+            stopJoyrideScreenShare()
+            speakWithPreferredVoice("Live screen sharing band kar di gayi hai.")
+            return
+        }
+        if (joyrideLive?.isRunning() != true) {
+            speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("JARVIS — Live screen share")
+            .setMessage("Aapki ijazat ke baad JARVIS screen ka taqreeban aik frame per second Gemini Live ko bhejega. Screen par nazar aane wali private information bhi share ho sakti hai. Android ka screen-sharing prompt confirm karna zaroori hai. Stop karne ke liye yahi control dobara tap karein.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Share screen") { _, _ ->
+                pendingScreenShareConsent = true
+                screenFrameErrorReported = false
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                startActivityForResult(manager.createScreenCaptureIntent(), 4412)
+            }
+            .show()
+    }
+
+    private fun stopJoyrideScreenShare() {
+        joyrideScreenSharing = false
+        try { stopService(Intent(this, JoyrideScreenCaptureService::class.java)) } catch (_: Exception) {}
+    }
+
     private fun startJoyrideLiveSession() {
         val key = getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("key_Gemini", "").orEmpty()
         if (key.isBlank()) { speakWithPreferredVoice("Gemini API key missing hai."); return }
@@ -669,21 +710,31 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     @Deprecated("Deprecated in Android API; retained for MediaProjection consent result compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 4410) {
+        if (requestCode == 4410 || requestCode == 4412) {
+            pendingScreenShareConsent = false
+            if (requestCode == 4410) pendingScreenConsent = false
             if (resultCode == Activity.RESULT_OK && data != null) {
                 val serviceIntent = Intent(this, JoyrideScreenCaptureService::class.java)
                     .putExtra(JoyrideScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                     .putExtra(JoyrideScreenCaptureService.EXTRA_RESULT_DATA, data)
+                    .putExtra(JoyrideScreenCaptureService.EXTRA_CONTINUOUS, requestCode == 4412)
+                if (requestCode == 4412) joyrideScreenSharing = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, serviceIntent)
                 else startService(serviceIntent)
-            } else speakWithPreferredVoice("Screen share permission cancel kar di gayi.")
+            } else {
+                pendingScreenConsent = false
+                speakWithPreferredVoice("Screen share permission cancel kar di gayi.")
+            }
         }
     }
 
     override fun onStop() {
         // Privacy-first: microphone streaming ends whenever JARVIS leaves the foreground.
-        joyrideLive?.stop()
-        joyrideLive = null
+        if (!pendingScreenShareConsent && !pendingScreenConsent) {
+            joyrideLive?.stop()
+            joyrideLive = null
+            stopJoyrideScreenShare()
+        }
         super.onStop()
     }
 
@@ -692,6 +743,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         recognizer?.destroy()
         joyrideLive?.stop()
         joyrideLive = null
+        stopJoyrideScreenShare()
         tts?.shutdown()
         voiceExecutor.shutdownNow()
         if (nawaInitialized) nawaTts.close()
