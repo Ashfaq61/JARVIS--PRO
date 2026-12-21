@@ -1,0 +1,210 @@
+package ai.jarvis.pro
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.util.Base64
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * User-started, foreground-activity live voice session using Gemini 4 Live's
+ * free-tier BidiGenerateContent WebSocket surface. No audio is saved locally.
+ * Screen capture remains a separate, one-shot Android MediaProjection action.
+ */
+class JoyrideLiveSession(
+    private val context: Context,
+    private val apiKey: String,
+    private val onStatus: (String) -> Unit
+) {
+    private val running = AtomicBoolean(false)
+    private val ready = AtomicBoolean(false)
+    private val client = OkHttpClient.Builder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var recorder: AudioRecord? = null
+    @Volatile private var player: AudioTrack? = null
+    @Volatile private var captureThread: Thread? = null
+    @Volatile private var echoCanceler: AcousticEchoCanceler? = null
+    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
+
+    fun isRunning(): Boolean = running.get()
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        val request = Request.Builder()
+            .url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
+            .build()
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                val setup = JSONObject()
+                    .put("model", "models/gemini-4-live")
+                    .put("generation_config", JSONObject()
+                        .put("response_modalities", org.json.JSONArray().put("AUDIO"))
+                        .put("speech_config", JSONObject().put("voice_config",
+                            JSONObject().put("prebuilt_voice_config", JSONObject().put("voice_name", "Aoede")))))
+                    .put("system_instruction", JSONObject().put("parts", org.json.JSONArray().put(
+                        JSONObject().put("text", "You are JARVIS, a concise and helpful real-time voice assistant. Understand Urdu, Roman Urdu and English. Reply naturally in the language the user speaks. Do not claim to see the screen; screen images are shared separately only after explicit permission.")
+                    )))
+                webSocket.send(JSONObject().put("setup", setup).toString())
+                onStatus("Gemini Live connection opened; waiting for session setup.")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val root = JSONObject(text)
+                    if (root.has("setupComplete")) {
+                        ready.set(true)
+                        startAudio()
+                        onStatus("JARVIS Live voice connected. Microphone streaming is active.")
+                        return
+                    }
+                    val error = root.optJSONObject("error")
+                    if (error != null) {
+                        onStatus("Gemini Live error: " + error.optString("message", "request rejected"))
+                        stop()
+                        return
+                    }
+                    val server = root.optJSONObject("serverContent") ?: return
+                    val modelTurn = server.optJSONObject("modelTurn")
+                    val parts = modelTurn?.optJSONArray("parts")
+                    if (parts != null) {
+                        for (i in 0 until parts.length()) {
+                            val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                            val encoded = inline.optString("data")
+                            if (encoded.isNotBlank()) playAudio(encoded)
+                        }
+                    }
+                    val transcript = server.optJSONObject("outputTranscription")?.optString("text").orEmpty()
+                    if (transcript.isNotBlank()) onStatus("JARVIS: " + transcript)
+                } catch (e: Exception) {
+                    onStatus("Live response parse error: " + (e.message ?: "unknown"))
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                ready.set(false)
+                onStatus("Live connection failed: " + (t.message ?: "network/API error"))
+                stop()
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                ready.set(false)
+                if (running.get()) onStatus("Live session closed: " + reason)
+                stop()
+            }
+        })
+    }
+
+    private fun startAudio() {
+        if (!running.get() || !ready.get()) return
+        try {
+            val minIn = AudioRecord.getMinBufferSize(
+                16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minIn <= 0) throw IllegalStateException("Microphone format unsupported")
+            val input = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                16000,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minIn * 2, 6400)
+            )
+            if (input.state != AudioRecord.STATE_INITIALIZED) {
+                input.release()
+                throw IllegalStateException("Microphone could not be initialized")
+            }
+            recorder = input
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(input.audioSessionId)?.apply { enabled = true }
+            }
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(input.audioSessionId)?.apply { enabled = true }
+            }
+            input.startRecording()
+            captureThread = Thread({
+                val samples = ShortArray(1600) // 100 ms, 16 kHz mono PCM
+                while (running.get() && ready.get()) {
+                    val count = input.read(samples, 0, samples.size)
+                    if (count > 0) {
+                        val bytes = ByteArray(count * 2)
+                        for (i in 0 until count) {
+                            val sample = samples[i].toInt()
+                            bytes[i * 2] = sample.toByte()
+                            bytes[i * 2 + 1] = (sample shr 8).toByte()
+                        }
+                        val data = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        val packet = JSONObject().put("realtime_input", JSONObject().put(
+                            "media_chunks", org.json.JSONArray().put(
+                                JSONObject().put("mime_type", "audio/pcm;rate=16000").put("data", data)
+                            )
+                        ))
+                        if (socket?.send(packet.toString()) != true) break
+                    } else if (count < 0) {
+                        onStatus("Microphone read error: $count")
+                        break
+                    }
+                }
+            }, "JoyrideLiveMic").also { it.start() }
+        } catch (e: Exception) {
+            onStatus("Could not start microphone: " + (e.message ?: "unknown error"))
+            stop()
+        }
+    }
+
+    private fun playAudio(encoded: String) {
+        try {
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            if (bytes.isEmpty()) return
+            var output = player
+            if (output == null) {
+                val minOut = AudioTrack.getMinBufferSize(
+                    24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                output = AudioTrack.Builder()
+                    .setAudioFormat(AudioFormat.Builder()
+                        .setSampleRate(24000)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build())
+                    .setBufferSizeInBytes(maxOf(minOut, 9600))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                player = output
+                output.play()
+            }
+            output.write(bytes, 0, bytes.size)
+        } catch (e: Exception) {
+            onStatus("Speaker playback error: " + (e.message ?: "unknown"))
+        }
+    }
+
+    fun stop() {
+        if (!running.getAndSet(false)) return
+        ready.set(false)
+        try { socket?.close(1000, "User ended JARVIS Live session") } catch (_: Exception) {}
+        socket = null
+        try { recorder?.stop() } catch (_: Exception) {}
+        try { recorder?.release() } catch (_: Exception) {}
+        recorder = null
+        try { player?.pause(); player?.flush(); player?.stop(); player?.release() } catch (_: Exception) {}
+        player = null
+        try { echoCanceler?.release() } catch (_: Exception) {}
+        try { noiseSuppressor?.release() } catch (_: Exception) {}
+        echoCanceler = null
+        noiseSuppressor = null
+        captureThread = null
+    }
+}
