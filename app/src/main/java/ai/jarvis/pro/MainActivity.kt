@@ -130,7 +130,8 @@ private val toolGroups = listOf(
     )
 )
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {\n    companion object { const val EXTRA_WIDGET_ACTION = "ai.jarvis.pro.EXTRA_JOYRIDE_WIDGET_ACTION" }
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+    companion object { const val EXTRA_WIDGET_ACTION = "ai.jarvis.pro.EXTRA_JOYRIDE_WIDGET_ACTION" }
     private var recognizer: SpeechRecognizer? = null
     private var joyrideLive: JoyrideLiveSession? = null
     private var pendingJoyrideLiveStart = false
