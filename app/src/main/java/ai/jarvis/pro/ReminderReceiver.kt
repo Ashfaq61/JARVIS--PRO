@@ -48,6 +48,16 @@ class ReminderReceiver : BroadcastReceiver() {
             alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
 
+        fun scheduleAt(context: Context, id: Int, title: String, triggerAt: Long) {
+            if (triggerAt <= System.currentTimeMillis()) return
+            val intent = Intent(context, ReminderReceiver::class.java)
+                .putExtra(EXTRA_ID, id).putExtra(EXTRA_TITLE, title)
+            val pending = PendingIntent.getBroadcast(context, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        }
+
         fun cancel(context: Context, id: Int) {
             val intent = Intent(context, ReminderReceiver::class.java)
             val pending = PendingIntent.getBroadcast(context, id, intent,
