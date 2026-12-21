@@ -38,6 +38,7 @@ class JoyrideLiveSession(
     private val ready = AtomicBoolean(false)
     private val muted = AtomicBoolean(false)
     private val playbackMuted = AtomicBoolean(false)
+    private val focusMuted = AtomicBoolean(false)
     private val timeoutExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "JoyrideSessionLimit").apply { isDaemon = true } }
     @Volatile private var sessionTimeout: ScheduledFuture<*>? = null
     @Volatile private var connectionTimeout: ScheduledFuture<*>? = null
@@ -56,6 +57,7 @@ class JoyrideLiveSession(
     @Volatile private var previousSpeakerphone = false
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     @Volatile private var audioFocusHeld = false
+    @Volatile private var legacyFocusListener: AudioManager.OnAudioFocusChangeListener? = null
 
     fun isRunning(): Boolean = running.get()
     fun isMuted(): Boolean = muted.get()
@@ -89,19 +91,19 @@ class JoyrideLiveSession(
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     muted.set(true)
-                    playbackMuted.set(true)
+                    focusMuted.set(true)
                     try { player?.setVolume(0f) } catch (_: Exception) {}
                     onStatus("Audio focus lost. JARVIS microphone and speaker paused for another audio app.")
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    playbackMuted.set(true)
+                    focusMuted.set(true)
                     try { player?.setVolume(0f) } catch (_: Exception) {}
                     onStatus("Another app needs audio focus. JARVIS speaker temporarily muted.")
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    playbackMuted.set(false)
-                    try { player?.setVolume(1f) } catch (_: Exception) {}
+                    focusMuted.set(false)
+                    try { player?.setVolume(if (playbackMuted.get()) 0f else 1f) } catch (_: Exception) {}
                     onStatus("JARVIS audio focus restored. Use microphone mute if you want to pause input.")
                 }
             }
@@ -116,6 +118,7 @@ class JoyrideLiveSession(
             audioFocusRequest = request
             audioFocusHeld = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         } else {
+            legacyFocusListener = listener
             @Suppress("DEPRECATION")
             audioFocusHeld = audioManager.requestAudioFocus(listener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
@@ -127,11 +130,13 @@ class JoyrideLiveSession(
             if (Build.VERSION.SDK_INT >= 26) audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
             else {
                 @Suppress("DEPRECATION")
-                audioManager.abandonAudioFocus(null)
+                audioManager.abandonAudioFocus(legacyFocusListener)
             }
         } catch (_: Exception) {}
         audioFocusRequest = null
+        legacyFocusListener = null
         audioFocusHeld = false
+        focusMuted.set(false)
         try { audioManager.isSpeakerphoneOn = previousSpeakerphone } catch (_: Exception) {}
         try { audioManager.mode = previousAudioMode } catch (_: Exception) {}
     }
@@ -140,7 +145,7 @@ class JoyrideLiveSession(
     fun setPlaybackMuted(value: Boolean): Boolean {
         if (!running.get()) return false
         playbackMuted.set(value)
-        try { player?.setVolume(if (value) 0f else 1f) } catch (_: Exception) {}
+        try { player?.setVolume(if (value || focusMuted.get()) 0f else 1f) } catch (_: Exception) {}
         onStatus(if (value) "JARVIS speaker muted. Microphone input is unchanged." else "JARVIS speaker unmuted.")
         return true
     }
@@ -325,7 +330,7 @@ class JoyrideLiveSession(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
                 player = output
-                output.setVolume(if (playbackMuted.get()) 0f else 1f)
+                output.setVolume(if (playbackMuted.get() || focusMuted.get()) 0f else 1f)
                 output.play()
             }
             output.write(bytes, 0, bytes.size)
@@ -339,6 +344,7 @@ class JoyrideLiveSession(
         ready.set(false)
         muted.set(false)
         playbackMuted.set(false)
+        focusMuted.set(false)
         sessionTimeout?.cancel(true)
         sessionTimeout = null
         connectionTimeout?.cancel(true)
