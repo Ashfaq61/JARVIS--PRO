@@ -35,6 +35,7 @@ class JoyrideLiveSession(
     private val muted = AtomicBoolean(false)
     private val timeoutExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "JoyrideSessionLimit").apply { isDaemon = true } }
     @Volatile private var sessionTimeout: ScheduledFuture<*>? = null
+    @Volatile private var connectionTimeout: ScheduledFuture<*>? = null
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
@@ -59,6 +60,12 @@ class JoyrideLiveSession(
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        connectionTimeout = timeoutExecutor.schedule({
+            if (running.get() && !ready.get()) {
+                onStatus("Live connection timed out. Check internet and Gemini API access, then try again.")
+                stop()
+            }
+        }, 25, TimeUnit.SECONDS)
         sessionTimeout = timeoutExecutor.schedule({
             if (running.get()) {
                 onStatus("10-minute Joyride session limit reached. Live microphone session stopped.")
@@ -88,6 +95,8 @@ class JoyrideLiveSession(
                     val root = JSONObject(text)
                     if (root.has("setupComplete")) {
                         ready.set(true)
+                        connectionTimeout?.cancel(false)
+                        connectionTimeout = null
                         startAudio()
                         onStatus("JARVIS Live voice connected. Microphone streaming is active.")
                         return
@@ -234,6 +243,8 @@ class JoyrideLiveSession(
         muted.set(false)
         sessionTimeout?.cancel(true)
         sessionTimeout = null
+        connectionTimeout?.cancel(true)
+        connectionTimeout = null
         timeoutExecutor.shutdownNow()
         try { socket?.close(1000, "User ended JARVIS Live session") } catch (_: Exception) {}
         socket = null
