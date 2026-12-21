@@ -645,7 +645,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         speakWithPreferredVoice("JARVIS Live voice connect ho raha hai. Baat shuru karein. Band karne ke liye Joyride Live Voice dobara tap karein.")
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 4411) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
