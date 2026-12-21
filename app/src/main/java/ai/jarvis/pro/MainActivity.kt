@@ -58,6 +58,7 @@ private val Muted = Color(0xFF9BB0C8)
 
 private data class ChatLine(val fromJarvis: Boolean, val text: String)
 private data class ExpenseLine(val title: String, val amount: Double, val category: String, val createdAt: Long)
+private data class NoteLine(val title: String, val body: String, val createdAt: Long)
 private data class JarvisTool(val title: String, val detail: String, val action: String)
 
 private val toolGroups = listOf(
@@ -101,6 +102,7 @@ private val toolGroups = listOf(
         JarvisTool("Weather", "Search current local weather", "weather"),
         JarvisTool("Translator", "Open online translation", "translate"),
         JarvisTool("Expense tracker", "Open local expense notes", "expenses"),
+        JarvisTool("Notes", "Create and manage private notes", "notes"),
         JarvisTool("Themes", "Change JARVIS appearance", "themes")
     )
 )
@@ -118,7 +120,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onSpeak = { speakWithElevenLabs(it) },
                 savedMessages = loadSavedMessages(),
                 savedExpenses = loadSavedExpenses(),
+                savedNotes = loadSavedNotes(),
                 onSaveExpenses = { saveExpenses(it) },
+                onSaveNotes = { saveNotes(it) },
                 onSaveMessages = { saveMessages(it) },
                 onClearMessages = { saveMessages(emptyList()) },
                 onAskAi = { prompt, result -> askAi(prompt, result) },
@@ -164,6 +168,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 ExpenseLine(item.optString("title"), item.optDouble("amount"), item.optString("category"), item.optLong("createdAt"))
             }.takeLast(300)
         } catch (_: Exception) { emptyList() }
+    }
+
+    private fun loadSavedNotes(): List<NoteLine> {
+        val raw = getSharedPreferences("jarvis_notes", MODE_PRIVATE).getString("items", null) ?: return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NoteLine(item.optString("title"), item.optString("body"), item.optLong("createdAt"))
+            }.takeLast(500)
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveNotes(items: List<NoteLine>) {
+        val array = org.json.JSONArray()
+        items.takeLast(500).forEach { item ->
+            array.put(JSONObject().put("title", item.title).put("body", item.body).put("createdAt", item.createdAt))
+        }
+        getSharedPreferences("jarvis_notes", MODE_PRIVATE).edit().putString("items", array.toString()).apply()
     }
 
     private fun saveExpenses(items: List<ExpenseLine>) {
@@ -387,7 +410,9 @@ private fun JarvisScreen(
     onSpeak: (String) -> Unit,
     savedMessages: List<ChatLine>,
     savedExpenses: List<ExpenseLine>,
+    savedNotes: List<NoteLine>,
     onSaveExpenses: (List<ExpenseLine>) -> Unit,
+    onSaveNotes: (List<NoteLine>) -> Unit,
     onSaveMessages: (List<ChatLine>) -> Unit,
     onClearMessages: () -> Unit,
     onAskAi: (String, (String) -> Unit) -> Unit,
@@ -401,6 +426,9 @@ private fun JarvisScreen(
     onCallAssistantChange: (Boolean) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    var noteTitle by remember { mutableStateOf("") }
+    var noteBody by remember { mutableStateOf("") }
+    val notes = remember { mutableStateListOf<NoteLine>().apply { addAll(savedNotes) } }
     var expenseTitle by remember { mutableStateOf("") }
     var expenseAmount by remember { mutableStateOf("") }
     var expenseCategory by remember { mutableStateOf("General") }
@@ -447,12 +475,13 @@ private fun JarvisScreen(
             "open calculator" in lower -> "calculator"
             "call assistant" in lower || "default phone" in lower -> "call_role"
             "expense" in lower || "kharcha" in lower -> "expenses"
+            "open notes" in lower || lower == "notes" || "new note" in lower -> "notes"
             "translate" in lower -> "translate"
             else -> null
         }
         if (command != null) {
             addMessage(ChatLine(true, "Opening $command."))
-            if (command == "expenses") page = "Expenses" else onTool(command)
+            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else onTool(command)
         } else {
             onAskAi(clean) { reply ->
                 addMessage(ChatLine(true, reply))
@@ -545,7 +574,7 @@ private fun JarvisScreen(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     toolGroups.forEach { group ->
                         item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else onTool(tool.action) } }
+                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else onTool(tool.action) } }
                     }
                 }
             } else if (page == "Themes" || page == "Settings") {
@@ -605,6 +634,39 @@ private fun JarvisScreen(
                 Text("LIMITATION: This prototype only requests speaker routing after a call is active. It does not capture cellular-call audio, transcribe the caller, speak AI replies, or auto-answer. Android may reject speaker routing unless JARVIS is the eligible default phone app. A caller-disclosure and consent step must be built before any AI conversation can start.", color = Muted, fontSize = 11.sp)
                 Text("Permissions are requested by Android when a feature needs them. Screen control, background listening, phone actions and private data access are not enabled silently.", color = Muted, fontSize = 12.sp)
                 Text("AI provider and Joyride/Skydive access must be configured separately. No paid service is bundled.", color = Muted, fontSize = 12.sp)
+            } else if (page == "Notes") {
+                Text("PRIVATE NOTES", color = palette, fontWeight = FontWeight.Bold)
+                Text("Notes are stored locally on this phone. Maximum 500 notes.", color = Muted, fontSize = 11.sp)
+                OutlinedTextField(value = noteTitle, onValueChange = { noteTitle = it }, label = { Text("Note title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = noteBody, onValueChange = { noteBody = it }, label = { Text("Write your note") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+                Button(onClick = {
+                    if (noteTitle.isNotBlank() || noteBody.isNotBlank()) {
+                        notes.add(NoteLine(noteTitle.trim().ifBlank { "Untitled" }, noteBody.trim(), System.currentTimeMillis()))
+                        while (notes.size > 500) notes.removeAt(0)
+                        onSaveNotes(notes.toList())
+                        noteTitle = ""; noteBody = ""
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Save note") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("SAVED NOTES (${notes.size})", color = palette, fontWeight = FontWeight.Bold)
+                    Text("Clear all", color = Muted, fontSize = 11.sp, modifier = Modifier.clickable { notes.clear(); onSaveNotes(emptyList()) })
+                }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(notes.toList().asReversed()) { note ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(note.title, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("Delete", color = Color(0xFFFF6B7A), fontSize = 11.sp, modifier = Modifier.clickable {
+                                        notes.remove(note); onSaveNotes(notes.toList())
+                                    })
+                                }
+                                if (note.body.isNotBlank()) Text(note.body, color = Muted, fontSize = 12.sp)
+                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(note.createdAt)), color = Muted, fontSize = 9.sp)
+                            }
+                        }
+                    }
+                }
             } else if (page == "Expenses") {
                 Text("LOCAL EXPENSE TRACKER", color = palette, fontWeight = FontWeight.Bold)
                 Text("Data stays on this phone. Currency: PKR.", color = Muted, fontSize = 11.sp)
