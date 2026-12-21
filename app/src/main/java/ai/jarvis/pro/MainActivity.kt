@@ -86,6 +86,7 @@ private val toolGroups = listOf(
         JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
         JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
         JarvisTool("Joyride speaker mute", "Mute or resume JARVIS voice output independently", "joyride_speaker_mute"),
+        JarvisTool("Joyride audio route", "Switch between phone speaker and earpiece/headset", "joyride_audio_route"),
         JarvisTool("Joyride reconnect", "Restart the live connection after a network interruption", "joyride_reconnect"),
         JarvisTool("Joyride session status", "Check live connection, mic, speaker and screen-share state", "joyride_status"),
         JarvisTool("Joyride live screen share", "Share screen frames with active Live session (1 FPS)", "joyride_screen_share"),
@@ -616,6 +617,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 if (session?.isRunning() == true) session.setPlaybackMuted(!session.isPlaybackMuted())
                 else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
             }
+            "joyride_audio_route" -> {
+                val session = joyrideLive
+                if (session?.isRunning() == true) session.setSpeakerphone(!session.isSpeakerphoneOn())
+                else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
             "joyride_reconnect" -> {
                 if (joyrideLive?.isRunning() == true) {
                     speakWithPreferredVoice("JARVIS Live connection dobara shuru kar raha hai. Microphone stream reconnect ke baad chalegi.")
@@ -631,8 +637,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 val micState = if (session?.isMuted() == true) "Microphone muted hai." else "Microphone unmuted hai."
                 val speakerState = if (session?.isPlaybackMuted() == true) "Speaker muted hai." else "Speaker unmuted hai."
+                val routeState = if (session?.isSpeakerphoneOn() == true) "Phone loudspeaker selected hai." else "Earpiece ya connected headset selected hai."
                 val screenState = if (joyrideScreenSharing) "Screen sharing on hai." else "Screen sharing off hai."
-                speakWithPreferredVoice(liveState + " " + micState + " " + speakerState + " " + screenState)
+                speakWithPreferredVoice(liveState + " " + micState + " " + speakerState + " " + routeState + " " + screenState)
             }
             "joyride_tile_help" -> speakWithPreferredVoice("Android Quick Settings panel ko neeche khol kar Edit dabayein, phir available tiles mein JARVIS PRO add karein.")
             "joyride_screen_share" -> toggleJoyrideScreenShare()
