@@ -146,7 +146,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onProviderKeyChange = { provider, key ->
                     getSharedPreferences("jarvis_ai", MODE_PRIVATE).edit().putString("key_$provider", key.trim()).apply()
                 },
-                onListen = { callback -> startListening(callback) },
+                initialVoiceLanguage = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("recognition_language", "ur-PK").orEmpty(),
+                onVoiceLanguageChange = { language -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("recognition_language", language).apply() },
+                onListen = { language, callback -> startListening(language, callback) },
                 onTool = { action -> runTool(action) },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
                 onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("speaker_route_enabled", enabled).apply() },
@@ -385,7 +387,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun startListening(callback: (String) -> Unit) {
+    private fun startListening(language: String, callback: (String) -> Unit) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
             callback("Microphone permission is required. Allow it and tap the microphone again.")
@@ -413,6 +415,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            if (language != "auto") { putExtra(RecognizerIntent.EXTRA_LANGUAGE, language); putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language) }
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, language != "auto")
         }
         recognizer?.startListening(intent)
     }
@@ -498,7 +502,9 @@ private fun JarvisScreen(
     onNawaSpeakerChange: (String) -> Unit,
     providerApiKeys: Map<String, String>,
     onProviderKeyChange: (String, String) -> Unit,
-    onListen: ((String) -> Unit) -> Unit,
+    initialVoiceLanguage: String,
+    onVoiceLanguageChange: (String) -> Unit,
+    onListen: (String, (String) -> Unit) -> Unit,
     onTool: (String) -> Unit,
     callAssistantEnabled: Boolean,
     onCallAssistantChange: (Boolean) -> Unit,
@@ -521,6 +527,7 @@ private fun JarvisScreen(
     var page by remember { mutableStateOf("Home") }
     var themeName by remember { mutableStateOf(initialTheme) }
     var listening by remember { mutableStateOf(false) }
+    var voiceLanguage by remember { mutableStateOf(initialVoiceLanguage) }
     var speakerRouteEnabled by remember { mutableStateOf(callAssistantEnabled) }
     var elevenKeyInput by remember { mutableStateOf(elevenLabsKey) }
     var nawaVoiceEnabled by remember { mutableStateOf(nawaEnabled) }
@@ -654,7 +661,7 @@ private fun JarvisScreen(
                         decorationBox = { inner -> if (input.isEmpty()) Text("Ask JARVIS...", color = Muted); inner() })
                     IconButton(onClick = {
                         listening = true
-                        onListen { result -> listening = false; if (result.isNotBlank()) send(result) }
+                        onListen(voiceLanguage) { result -> listening = false; if (result.isNotBlank()) send(result) }
                     }) { Icon(Icons.Default.Mic, contentDescription = "Voice input", tint = palette) }
                     IconButton(onClick = { send(input) }) { Icon(Icons.Default.Send, contentDescription = "Send", tint = Purple) }
                 }
@@ -683,6 +690,15 @@ private fun JarvisScreen(
                 Button(onClick = { onElevenLabsKeyChange(elevenKeyInput); onSpeak("ElevenLabs voice settings saved") }) { Text("Save ElevenLabs key") }
                 Text("ElevenLabs usage may have free-tier limits and can require a paid plan or credits. API key is stored locally in app preferences; do not share it.", color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(18.dp))
+                Text("VOICE RECOGNITION LANGUAGE", color = palette, fontWeight = FontWeight.Bold)
+                Text("Choose Urdu Pakistan, English Pakistan, English US, or automatic recognition.", color = Muted, fontSize = 11.sp)
+                listOf("ur-PK" to "Urdu (Pakistan)", "en-PK" to "English (Pakistan)", "en-US" to "English (US)", "auto" to "Automatic").forEach { option ->
+                    Row(Modifier.fillMaxWidth().clickable { voiceLanguage = option.first; onVoiceLanguageChange(option.first) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = voiceLanguage == option.first, onClick = { voiceLanguage = option.first; onVoiceLanguageChange(option.first) })
+                        Text(option.second, color = Color.White, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("AI PROVIDER API KEYS", color = palette, fontWeight = FontWeight.Bold)
                 Text("Har provider ki key alag save hoti hai. Auto-select pehli configured key ko priority order mein choose karta hai. Key validity network test ke baghair confirm nahi hoti.", color = Muted, fontSize = 11.sp)
                 listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").forEach { provider ->
