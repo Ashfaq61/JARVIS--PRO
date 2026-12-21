@@ -542,7 +542,7 @@ private fun JarvisScreen(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     toolGroups.forEach { group ->
                         item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                        items(group.second) { tool -> ToolCard(tool, palette) { onTool(tool.action) } }
+                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else onTool(tool.action) } }
                     }
                 }
             } else if (page == "Themes" || page == "Settings") {
