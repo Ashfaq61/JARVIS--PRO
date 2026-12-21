@@ -131,15 +131,17 @@ class JoyrideLiveSession(
 
 
     /** Send one user-approved screenshot into the active live conversation. */
-    fun sendScreenFrame(jpeg: ByteArray, question: String): Boolean {
+    fun sendScreenFrame(jpeg: ByteArray, question: String, includeQuestion: Boolean = true): Boolean {
         if (!running.get() || !ready.get() || jpeg.isEmpty()) return false
         return try {
             val frame = JSONObject().put("realtime_input", JSONObject().put("video",
                 JSONObject().put("mime_type", "image/jpeg")
                     .put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))))
             val sentFrame = socket?.send(frame.toString()) == true
-            val prompt = JSONObject().put("realtime_input", JSONObject().put("text", question))
-            sentFrame && (socket?.send(prompt.toString()) == true)
+            if (!sentFrame || !includeQuestion) sentFrame else {
+                val prompt = JSONObject().put("realtime_input", JSONObject().put("text", question))
+                socket?.send(prompt.toString()) == true
+            }
         } catch (_: Exception) { false }
     }
 
