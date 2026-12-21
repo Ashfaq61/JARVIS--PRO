@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="joyride_accessibility_description">Allows JARVIS to perform Android navigation actions such as Back, Home, Notifications and Quick Settings when you explicitly request them. JARVIS does not read screen contents.</string>
+    <string name="joyride_tile_label">JARVIS Live</string>
+    <string name="joyride_widget_title">JARVIS PRO • Joyride</string>
+    <string name="joyride_widget_subtitle">Voice assistant and screen help</string>
+    <string name="joyride_widget_open">Open JARVIS</string>
+    <string name="joyride_widget_live">Live Voice</string>
+</resources>

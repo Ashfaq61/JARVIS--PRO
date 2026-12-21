@@ -1,6 +1,15 @@
 package ai.jarvis.pro
 
 import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.widget.EditText
+import android.text.InputType
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.Intent
@@ -18,6 +27,7 @@ import android.media.MediaPlayer
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.Manifest.permission.RECORD_AUDIO
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -73,7 +83,19 @@ private val toolGroups = listOf(
         JarvisTool("Speech output", "Read replies aloud", "tts"),
         JarvisTool("Language", "Android language settings", "language"),
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
-        JarvisTool("Joyride companion", "Skydive client information", "joyride")
+        JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
+        JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
+        JarvisTool("Joyride speaker mute", "Mute or resume JARVIS voice output independently", "joyride_speaker_mute"),
+        JarvisTool("Joyride audio route", "Switch between phone speaker and earpiece/headset", "joyride_audio_route"),
+        JarvisTool("Joyride reconnect", "Restart the live connection after a network interruption", "joyride_reconnect"),
+        JarvisTool("Joyride session status", "Check live connection, mic, speaker and screen-share state", "joyride_status"),
+        JarvisTool("Joyride live screen share", "Share screen frames with active Live session (1 FPS)", "joyride_screen_share"),
+        JarvisTool("JARVIS Quick Settings tile", "Add the JARVIS shortcut from Android tile editor", "joyride_tile_help"),
+        JarvisTool("Joyride controls", "Enable JARVIS navigation accessibility", "joyride"),
+        JarvisTool("Joyride: Back", "Perform Android Back action", "joyride_back"),
+        JarvisTool("Joyride: Home", "Go to Android Home", "joyride_home"),
+        JarvisTool("Joyride: Notifications", "Open notification shade", "joyride_notifications"),
+        JarvisTool("Joyride: Quick Settings", "Open Android Quick Settings", "joyride_quick_settings")
     ),
     "AUTOMATION" to listOf(
         JarvisTool("Web search", "Search the internet", "search"),
@@ -96,7 +118,7 @@ private val toolGroups = listOf(
         JarvisTool("Wi-Fi settings", "Manage network connection", "wifi"),
         JarvisTool("App settings", "Manage JARVIS permissions", "app_settings"),
         JarvisTool("Location settings", "Manage location access", "location"),
-        JarvisTool("Screen capture", "Open Android screen capture controls", "screen"),
+        JarvisTool("Ask about screen", "Share one screen snapshot with your chosen AI", "screen"),
         JarvisTool("Calculator", "Open calculator app", "calculator")
     ),
     "TOOLS & STUDIO" to listOf(
@@ -113,14 +135,58 @@ private val toolGroups = listOf(
 )
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+    companion object { const val EXTRA_WIDGET_ACTION = "ai.jarvis.pro.EXTRA_JOYRIDE_WIDGET_ACTION" }
     private var recognizer: SpeechRecognizer? = null
+    private var joyrideLive: JoyrideLiveSession? = null
+    private var pendingJoyrideLiveStart = false
+    @Volatile private var pendingScreenShareConsent = false
+    @Volatile private var pendingScreenConsent = false
+    @Volatile private var joyrideScreenSharing = false
+    @Volatile private var screenFrameErrorReported = false
+    @Volatile private var screenSharePromptSent = false
     private var tts: TextToSpeech? = null
     private val voiceExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var pendingScreenQuestion = "Please describe and explain what is visible on my phone screen. Reply in the user language."
+    private val screenCaptureReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == JoyrideScreenCaptureService.ACTION_STOPPED) {
+                val wasSharing = joyrideScreenSharing
+                joyrideScreenSharing = false
+                screenSharePromptSent = false
+                if (wasSharing) speakWithPreferredVoice("Live screen sharing band ho gayi hai.")
+                return
+            }
+            val image = intent.getByteArrayExtra(JoyrideScreenCaptureService.EXTRA_JPEG)
+            if (image == null || image.isEmpty()) {
+                speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
+            } else if (joyrideScreenSharing) {
+                val sent = joyrideLive?.sendScreenFrame(image,
+                    "Describe the current screen and help with what the user is doing.",
+                    includeQuestion = !screenSharePromptSent) == true
+                if (sent) screenSharePromptSent = true
+                if (!sent && !screenFrameErrorReported) {
+                    screenFrameErrorReported = true
+                    speakWithPreferredVoice("Live screen frame send nahi ho saka. Screen sharing stop kar di gayi hai.")
+                    stopJoyrideScreenShare()
+                }
+            } else if (joyrideLive?.sendScreenFrame(image, pendingScreenQuestion) == true) {
+                speakWithPreferredVoice("Aapki ijazat se screen ka aik frame live JARVIS session ko bhej diya gaya hai.")
+            } else {
+                askAiWithImage(pendingScreenQuestion, image) { answer ->
+                    speakWithPreferredVoice(answer)
+                }
+            }
+        }
+    }
     private val nawaTts by lazy { NawaOfflineTts(applicationContext) }
     @Volatile private var nawaInitialized = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(this, screenCaptureReceiver, IntentFilter().apply {
+            addAction(JoyrideScreenCaptureService.ACTION_RESULT)
+            addAction(JoyrideScreenCaptureService.ACTION_STOPPED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         tts = TextToSpeech(this, this)
         setContent {
             JarvisScreen(
@@ -169,6 +235,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onThemeChange = { theme -> getSharedPreferences("jarvis_settings", MODE_PRIVATE).edit().putString("theme", theme).apply() }
             )
         }
+        window.decorView.post { handleJoyrideLaunchIntent(intent) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        window.decorView.post { handleJoyrideLaunchIntent(intent) }
+    }
+
+    private fun handleJoyrideLaunchIntent(launchIntent: Intent?) {
+        val action = launchIntent?.getStringExtra(EXTRA_WIDGET_ACTION) ?: return
+        launchIntent.removeExtra(EXTRA_WIDGET_ACTION)
+        if (action == "live") runTool("joyride_live")
     }
 
     override fun onInit(status: Int) {
@@ -421,6 +500,42 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun askAiWithImage(prompt: String, jpeg: ByteArray, callback: (String) -> Unit) {
+        val key = getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("key_Gemini", "").orEmpty()
+        if (key.isBlank()) {
+            callback("Screen samajhne ke liye Settings mein Gemini API key add karein. Aapki screen capture hui hai, lekin image AI ko nahi bheji gayi.")
+            return
+        }
+        voiceExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + Uri.encode(key))
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 45000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                val parts = org.json.JSONArray()
+                    .put(JSONObject().put("text", prompt))
+                    .put(JSONObject().put("inline_data", JSONObject()
+                        .put("mime_type", "image/jpeg")
+                        .put("data", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))))
+                val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
+                    .put("generationConfig", JSONObject().put("temperature", 0.4).put("maxOutputTokens", 700)).toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) throw IllegalStateException("Gemini HTTP $code")
+                val answer = JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+                    ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+                if (answer.isBlank()) throw IllegalStateException("Empty vision response")
+                runOnUiThread { callback(answer.trim()) }
+            } catch (e: Exception) {
+                runOnUiThread { callback("Screen AI analysis failed: ${e.message ?: "request error"}") }
+            } finally { connection?.disconnect() }
+        }
+    }
+
     private fun startListening(language: String, callback: (String) -> Unit) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
@@ -490,12 +605,108 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 .putExtra(Intent.EXTRA_TEXT, "Shared from JARVIS PRO"), "Share with"))
             "wifi" -> openIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
             "app_settings" -> openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            "screen" -> openIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            "joyride_mute" -> {
+                val session = joyrideLive
+                if (session?.isRunning() == true) {
+                    val nextMuted = !session.isMuted()
+                    session.setMuted(nextMuted)
+                } else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
+            "joyride_speaker_mute" -> {
+                val session = joyrideLive
+                if (session?.isRunning() == true) session.setPlaybackMuted(!session.isPlaybackMuted())
+                else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
+            "joyride_audio_route" -> {
+                val session = joyrideLive
+                if (session?.isRunning() == true) session.setSpeakerphone(!session.isSpeakerphoneOn())
+                else speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            }
+            "joyride_reconnect" -> {
+                if (joyrideLive?.isRunning() == true) {
+                    speakWithPreferredVoice("JARVIS Live connection dobara shuru kar raha hai. Microphone stream reconnect ke baad chalegi.")
+                    startJoyrideLiveSession()
+                } else speakWithPreferredVoice("Koi active Live session nahi. Pehle Joyride Live Voice start karein.")
+            }
+            "joyride_status" -> {
+                val session = joyrideLive
+                val liveState = when {
+                    session?.isRunning() != true -> "Live voice band hai."
+                    !session.isReady() -> "Live voice connection abhi connect ho rahi hai."
+                    else -> "Live voice connected hai."
+                }
+                val micState = if (session?.isMuted() == true) "Microphone muted hai." else "Microphone unmuted hai."
+                val speakerState = if (session?.isPlaybackMuted() == true) "Speaker muted hai." else "Speaker unmuted hai."
+                val routeState = if (session?.isSpeakerphoneOn() == true) "Phone loudspeaker selected hai." else "Earpiece ya connected headset selected hai."
+                val screenState = if (joyrideScreenSharing) "Screen sharing on hai." else "Screen sharing off hai."
+                speakWithPreferredVoice(liveState + " " + micState + " " + speakerState + " " + routeState + " " + screenState)
+            }
+            "joyride_tile_help" -> speakWithPreferredVoice("Android Quick Settings panel ko neeche khol kar Edit dabayein, phir available tiles mein JARVIS PRO add karein.")
+            "joyride_screen_share" -> toggleJoyrideScreenShare()
+            "joyride_live" -> {
+                if (joyrideLive?.isRunning() == true) {
+                    joyrideLive?.stop()
+                    joyrideLive = null
+                    speakWithPreferredVoice("JARVIS Live session band kar di gayi hai. Microphone aur network stream stop ho gaye.")
+                } else {
+                    val key = getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("key_Gemini", "").orEmpty()
+                    if (key.isBlank()) {
+                        speakWithPreferredVoice("Live voice ke liye Settings mein Gemini API key add karein. Free tier par Gemini 4 Live use hoga.")
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle("JARVIS — Live Voice")
+                            .setMessage("Live session mein microphone ka audio real time Gemini 4 Live ko bheja jayega aur jawab speaker par chalega. Screen share is se alag hai; screen dekhne ke liye Ask about screen use karein. Session sirf aap Start dabane par chalega. Bystanders ki raza mandi lein.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Start") { _, _ ->
+                                if (ContextCompat.checkSelfPermission(this, RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                    pendingJoyrideLiveStart = true
+                                    requestPermissions(arrayOf(RECORD_AUDIO), 4411)
+                                } else startJoyrideLiveSession()
+                            }
+                            .show()
+                    }
+                }
+            }
+            "screen" -> {
+                val questionInput = EditText(this).apply {
+                    setText("Please describe and explain what is visible on my phone screen. Reply in the user language.")
+                    hint = "Ask JARVIS about this screen"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                    minLines = 2
+                    maxLines = 4
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Joyride — Ask about screen")
+                    .setMessage("Aik screenshot capture hoga. Android ki screen-sharing permission alag se confirm karni hogi. Image sirf configured Gemini API ko analysis ke liye bheji jayegi.")
+                    .setView(questionInput)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Continue") { _, _ ->
+                        pendingScreenConsent = true
+                        pendingScreenQuestion = questionInput.text.toString().trim().ifBlank {
+                            "Please describe and explain what is visible on my phone screen. Reply in the user language."
+                        }
+                        val manager = getSystemService(MediaProjectionManager::class.java)
+                        startActivityForResult(manager.createScreenCaptureIntent(), 4410)
+                    }
+                    .show()
+            }
             "calculator" -> openIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR))
             "language" -> openIntent(Intent(Settings.ACTION_LOCALE_SETTINGS))
             "translate" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://translate.google.com")))
             "ai_setup" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ashfaq61/JARVIS--PRO")))
-            "joyride" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fundotinc/joyride")))
+            "joyride" -> {
+                speak("Enable JARVIS Joyride Controls in Android Accessibility settings. JARVIS only uses navigation actions you request.")
+                openIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            JoyrideControlsService.ACTION_BACK,
+            JoyrideControlsService.ACTION_HOME,
+            JoyrideControlsService.ACTION_NOTIFICATIONS,
+            JoyrideControlsService.ACTION_QUICK_SETTINGS -> {
+                if (!JoyrideControlsService.perform(action)) {
+                    speak("Joyride Controls is not enabled. Opening Accessibility settings.")
+                    openIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
             "call_role" -> { if (android.os.Build.VERSION.SDK_INT >= 29) { val manager = getSystemService(RoleManager::class.java); if (manager.isRoleAvailable(RoleManager.ROLE_DIALER) && !manager.isRoleHeld(RoleManager.ROLE_DIALER)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 2026) else speak("JARVIS is already the default phone app, or this role is unavailable.") } else openIntent(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
             "coding" -> speak("Open Coding Studio from the Tools menu to write and save code snippets.")
             "terminal" -> speak("Safe terminal is not enabled. JARVIS will not execute shell commands on your phone.")
@@ -506,8 +717,96 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun toggleJoyrideScreenShare() {
+        if (joyrideScreenSharing) {
+            stopJoyrideScreenShare()
+            speakWithPreferredVoice("Live screen sharing band kar di gayi hai.")
+            return
+        }
+        if (joyrideLive?.isRunning() != true) {
+            speakWithPreferredVoice("Pehle Joyride Live Voice session start karein.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("JARVIS — Live screen share")
+            .setMessage("Aapki ijazat ke baad JARVIS screen ka taqreeban aik frame per second Gemini Live ko bhejega. Screen par nazar aane wali private information bhi share ho sakti hai. Android ka screen-sharing prompt confirm karna zaroori hai. Stop karne ke liye yahi control dobara tap karein.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Share screen") { _, _ ->
+                pendingScreenShareConsent = true
+                screenFrameErrorReported = false
+                screenSharePromptSent = false
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                startActivityForResult(manager.createScreenCaptureIntent(), 4412)
+            }
+            .show()
+    }
+
+    private fun stopJoyrideScreenShare() {
+        joyrideScreenSharing = false
+        screenSharePromptSent = false
+        try { stopService(Intent(this, JoyrideScreenCaptureService::class.java)) } catch (_: Exception) {}
+    }
+
+    private fun startJoyrideLiveSession() {
+        val key = getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("key_Gemini", "").orEmpty()
+        if (key.isBlank()) { speakWithPreferredVoice("Gemini API key missing hai."); return }
+        joyrideLive?.stop()
+        joyrideLive = JoyrideLiveSession(
+            context = applicationContext,
+            apiKey = key,
+            onStatus = { status -> runOnUiThread { speakWithPreferredVoice(status) } }
+        )
+        joyrideLive?.start()
+        speakWithPreferredVoice("JARVIS Live voice connect ho raha hai. Baat shuru karein. Band karne ke liye Joyride Live Voice dobara tap karein.")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4411) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingJoyrideLiveStart = false
+            if (granted) startJoyrideLiveSession()
+            else speakWithPreferredVoice("Microphone permission nahi mili. Live voice start nahi hui.")
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for MediaProjection consent result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4410 || requestCode == 4412) {
+            pendingScreenShareConsent = false
+            if (requestCode == 4410) pendingScreenConsent = false
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val serviceIntent = Intent(this, JoyrideScreenCaptureService::class.java)
+                    .putExtra(JoyrideScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    .putExtra(JoyrideScreenCaptureService.EXTRA_RESULT_DATA, data)
+                    .putExtra(JoyrideScreenCaptureService.EXTRA_CONTINUOUS, requestCode == 4412)
+                if (requestCode == 4412) joyrideScreenSharing = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, serviceIntent)
+                else startService(serviceIntent)
+            } else {
+                pendingScreenConsent = false
+                speakWithPreferredVoice("Screen share permission cancel kar di gayi.")
+            }
+        }
+    }
+
+    override fun onStop() {
+        // Privacy-first: microphone streaming ends whenever JARVIS leaves the foreground.
+        if (!pendingScreenShareConsent && !pendingScreenConsent) {
+            joyrideLive?.stop()
+            joyrideLive = null
+            stopJoyrideScreenShare()
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        try { unregisterReceiver(screenCaptureReceiver) } catch (_: Exception) {}
         recognizer?.destroy()
+        joyrideLive?.stop()
+        joyrideLive = null
+        stopJoyrideScreenShare()
         tts?.shutdown()
         voiceExecutor.shutdownNow()
         if (nawaInitialized) nawaTts.close()
@@ -607,6 +906,7 @@ private fun JarvisScreen(
         addMessage(ChatLine(false, clean))
         val lower = clean.lowercase(Locale.getDefault())
         val command = when {
+            "analyze screen" in lower || "read screen" in lower || "screen dekh" in lower || "what is on my screen" in lower -> "screen"
             "open youtube" in lower -> "youtube"
             "open whatsapp" in lower -> "whatsapp"
             "open browser" in lower || "internet" in lower -> "browser"
