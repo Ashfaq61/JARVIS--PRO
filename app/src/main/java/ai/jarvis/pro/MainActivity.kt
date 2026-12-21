@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var joyrideLive: JoyrideLiveSession? = null
     private var pendingJoyrideLiveStart = false
     @Volatile private var pendingScreenShareConsent = false
+    @Volatile private var pendingScreenConsent = false
     @Volatile private var joyrideScreenSharing = false
     @Volatile private var screenFrameErrorReported = false
     @Volatile private var screenSharePromptSent = false
