@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="joyride_accessibility_description">Allows JARVIS to perform Android navigation actions such as Back, Home, Notifications and Quick Settings when you explicitly request them. JARVIS does not read screen contents.</string>
+</resources>
