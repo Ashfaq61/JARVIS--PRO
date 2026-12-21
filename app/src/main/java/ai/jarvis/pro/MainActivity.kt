@@ -59,6 +59,7 @@ private val Muted = Color(0xFF9BB0C8)
 private data class ChatLine(val fromJarvis: Boolean, val text: String)
 private data class ExpenseLine(val title: String, val amount: Double, val category: String, val createdAt: Long)
 private data class NoteLine(val title: String, val body: String, val createdAt: Long)
+private data class CodeSnippet(val title: String, val language: String, val code: String, val updatedAt: Long)
 private data class JarvisTool(val title: String, val detail: String, val action: String)
 
 private val toolGroups = listOf(
@@ -121,6 +122,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 savedMessages = loadSavedMessages(),
                 savedExpenses = loadSavedExpenses(),
                 savedNotes = loadSavedNotes(),
+                savedSnippets = loadSavedSnippets(),
+                onSaveSnippets = { saveSnippets(it) },
                 onSaveExpenses = { saveExpenses(it) },
                 onSaveNotes = { saveNotes(it) },
                 onSaveMessages = { saveMessages(it) },
@@ -181,6 +184,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 NoteLine(item.optString("title"), item.optString("body"), item.optLong("createdAt"))
             }.takeLast(500)
         } catch (_: Exception) { emptyList() }
+    }
+
+    private fun loadSavedSnippets(): List<CodeSnippet> {
+        val raw = getSharedPreferences("jarvis_code_snippets", MODE_PRIVATE).getString("items", null) ?: return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                CodeSnippet(item.optString("title"), item.optString("language", "Text"), item.optString("code"), item.optLong("updatedAt"))
+            }.takeLast(200)
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveSnippets(items: List<CodeSnippet>) {
+        val array = org.json.JSONArray()
+        items.takeLast(200).forEach { item ->
+            array.put(JSONObject().put("title", item.title).put("language", item.language).put("code", item.code).put("updatedAt", item.updatedAt))
+        }
+        getSharedPreferences("jarvis_code_snippets", MODE_PRIVATE).edit().putString("items", array.toString()).apply()
     }
 
     private fun saveNotes(items: List<NoteLine>) {
@@ -392,7 +414,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "ai_setup" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ashfaq61/JARVIS--PRO")))
             "joyride" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fundotinc/joyride")))
             "call_role" -> { if (android.os.Build.VERSION.SDK_INT >= 29) { val manager = getSystemService(RoleManager::class.java); if (manager.isRoleAvailable(RoleManager.ROLE_DIALER) && !manager.isRoleHeld(RoleManager.ROLE_DIALER)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 2026) else speak("JARVIS is already the default phone app, or this role is unavailable.") } else openIntent(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-            "coding", "terminal" -> speak("Coding studio and terminal are not implemented yet. JARVIS does not execute shell commands.")
+            "coding" -> speak("Open Coding Studio from the Tools menu to write and save code snippets.")
+            "terminal" -> speak("Safe terminal is not enabled. JARVIS will not execute shell commands on your phone.")
             "memory" -> speak("The last 50 chat messages are stored locally in app preferences. Cloud sync and encrypted storage are not enabled.")
             "expenses" -> speak("Opening your local expense tracker. Use the Tools menu to open Expenses.")
             "themes", "chat", "voice", "tts" -> speak("Open the relevant JARVIS section from the dashboard.")
@@ -413,6 +436,8 @@ private fun JarvisScreen(
     savedMessages: List<ChatLine>,
     savedExpenses: List<ExpenseLine>,
     savedNotes: List<NoteLine>,
+    savedSnippets: List<CodeSnippet>,
+    onSaveSnippets: (List<CodeSnippet>) -> Unit,
     onSaveExpenses: (List<ExpenseLine>) -> Unit,
     onSaveNotes: (List<NoteLine>) -> Unit,
     onSaveMessages: (List<ChatLine>) -> Unit,
@@ -430,6 +455,10 @@ private fun JarvisScreen(
     onThemeChange: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    var codeTitle by remember { mutableStateOf("") }
+    var codeLanguage by remember { mutableStateOf("Kotlin") }
+    var codeText by remember { mutableStateOf("") }
+    val snippets = remember { mutableStateListOf<CodeSnippet>().apply { addAll(savedSnippets) } }
     var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
     val notes = remember { mutableStateListOf<NoteLine>().apply { addAll(savedNotes) } }
@@ -480,12 +509,13 @@ private fun JarvisScreen(
             "call assistant" in lower || "default phone" in lower -> "call_role"
             "expense" in lower || "kharcha" in lower -> "expenses"
             "open notes" in lower || lower == "notes" || "new note" in lower -> "notes"
+            "coding studio" in lower || "code editor" in lower || lower == "coding" -> "coding"
             "translate" in lower -> "translate"
             else -> null
         }
         if (command != null) {
             addMessage(ChatLine(true, "Opening $command."))
-            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else onTool(command)
+            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else if (command == "coding") page = "Coding Studio" else onTool(command)
         } else {
             onAskAi(clean) { reply ->
                 addMessage(ChatLine(true, reply))
@@ -578,7 +608,7 @@ private fun JarvisScreen(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     toolGroups.forEach { group ->
                         item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else onTool(tool.action) } }
+                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else onTool(tool.action) } }
                     }
                 }
             } else if (page == "Themes" || page == "Settings") {
@@ -638,6 +668,48 @@ private fun JarvisScreen(
                 Text("LIMITATION: This prototype only requests speaker routing after a call is active. It does not capture cellular-call audio, transcribe the caller, speak AI replies, or auto-answer. Android may reject speaker routing unless JARVIS is the eligible default phone app. A caller-disclosure and consent step must be built before any AI conversation can start.", color = Muted, fontSize = 11.sp)
                 Text("Permissions are requested by Android when a feature needs them. Screen control, background listening, phone actions and private data access are not enabled silently.", color = Muted, fontSize = 12.sp)
                 Text("AI provider and Joyride/Skydive access must be configured separately. No paid service is bundled.", color = Muted, fontSize = 12.sp)
+            } else if (page == "Coding Studio") {
+                Text("CODING STUDIO", color = palette, fontWeight = FontWeight.Bold)
+                Text("Local code editor and snippet library. Code is saved on this phone; nothing is executed.", color = Muted, fontSize = 11.sp)
+                OutlinedTextField(value = codeTitle, onValueChange = { codeTitle = it }, label = { Text("Snippet name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = codeLanguage, onValueChange = { codeLanguage = it }, label = { Text("Language (Kotlin, Python, Java, HTML...)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = codeText, onValueChange = { codeText = it }, label = { Text("Write or paste code") }, modifier = Modifier.fillMaxWidth(), minLines = 8, maxLines = 16)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        if (codeTitle.isNotBlank() && codeText.isNotBlank()) {
+                            val title = codeTitle.trim()
+                            val existing = snippets.indexOfFirst { it.title.equals(title, ignoreCase = true) }
+                            val item = CodeSnippet(title, codeLanguage.trim().ifBlank { "Text" }, codeText, System.currentTimeMillis())
+                            if (existing >= 0) snippets[existing] = item else snippets.add(item)
+                            while (snippets.size > 200) snippets.removeAt(0)
+                            onSaveSnippets(snippets.toList())
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("Save snippet") }
+                    OutlinedButton(onClick = {
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager
+                    }, modifier = Modifier.weight(1f), enabled = false) { Text("Copy") }
+                }
+                Text("SAVED SNIPPETS (${snippets.size}/200)", color = palette, fontWeight = FontWeight.Bold)
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(snippets.toList().asReversed()) { snippet ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).clickable {
+                                        codeTitle = snippet.title; codeLanguage = snippet.language; codeText = snippet.code
+                                    }) {
+                                        Text(snippet.title, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(snippet.language, color = palette, fontSize = 10.sp)
+                                    }
+                                    Text("Delete", color = Color(0xFFFF6B7A), fontSize = 11.sp, modifier = Modifier.clickable {
+                                        snippets.remove(snippet); onSaveSnippets(snippets.toList())
+                                    })
+                                }
+                                Text(snippet.code.take(180), color = Muted, fontSize = 10.sp, maxLines = 3)
+                            }
+                        }
+                    }
+                }
             } else if (page == "Notes") {
                 Text("PRIVATE NOTES", color = palette, fontWeight = FontWeight.Bold)
                 Text("Notes are stored locally on this phone. Maximum 500 notes.", color = Muted, fontSize = 11.sp)
