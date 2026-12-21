@@ -148,6 +148,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     @Volatile private var pendingScreenQuestion = "Please describe and explain what is visible on my phone screen. Reply in the user language."
     private val screenCaptureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == JoyrideScreenCaptureService.ACTION_STOPPED) {
+                val wasSharing = joyrideScreenSharing
+                joyrideScreenSharing = false
+                screenSharePromptSent = false
+                if (wasSharing) speakWithPreferredVoice("Live screen sharing band ho gayi hai.")
+                return
+            }
             val image = intent.getByteArrayExtra(JoyrideScreenCaptureService.EXTRA_JPEG)
             if (image == null || image.isEmpty()) {
                 speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
@@ -175,7 +182,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ContextCompat.registerReceiver(this, screenCaptureReceiver, IntentFilter(JoyrideScreenCaptureService.ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, screenCaptureReceiver, IntentFilter().apply {
+            addAction(JoyrideScreenCaptureService.ACTION_RESULT)
+            addAction(JoyrideScreenCaptureService.ACTION_STOPPED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         tts = TextToSpeech(this, this)
         setContent {
             JarvisScreen(
