@@ -152,6 +152,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onVoiceLanguageChange = { language -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("recognition_language", language).apply() },
                 onListen = { language, callback -> startListening(language, callback) },
                 onTool = { action -> runTool(action) },
+                onScheduleReminder = { title, minutes ->
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2027)
+                    }
+                    val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+                    ReminderReceiver.schedule(this, id, title, minutes)
+                },
                 callAssistantEnabled = getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).getBoolean("speaker_route_enabled", false),
                 onCallAssistantChange = { enabled -> getSharedPreferences("jarvis_call_assistant", MODE_PRIVATE).edit().putBoolean("speaker_route_enabled", enabled).apply() },
                 initialTheme = getSharedPreferences("jarvis_settings", MODE_PRIVATE).getString("theme", "Neon").orEmpty(),
@@ -511,7 +518,7 @@ private fun JarvisScreen(
     initialVoiceLanguage: String,
     onVoiceLanguageChange: (String) -> Unit,
     onListen: (String, (String) -> Unit) -> Unit,
-    onTool: (String) -> Unit,
+    onTool: (String) -> Unit,\n    onScheduleReminder: (String, Int) -> Unit,
     callAssistantEnabled: Boolean,
     onCallAssistantChange: (Boolean) -> Unit,
     initialTheme: String,
@@ -523,7 +530,7 @@ private fun JarvisScreen(
     var codeLanguage by remember { mutableStateOf("Kotlin") }
     var codeText by remember { mutableStateOf("") }
     val snippets = remember { mutableStateListOf<CodeSnippet>().apply { addAll(savedSnippets) } }
-    var noteTitle by remember { mutableStateOf("") }
+    var reminderTitle by remember { mutableStateOf("") }\n    var reminderMinutes by remember { mutableStateOf("10") }\n    var reminderStatus by remember { mutableStateOf("") }\n    var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
     val notes = remember { mutableStateListOf<NoteLine>().apply { addAll(savedNotes) } }
     var expenseTitle by remember { mutableStateOf("") }
@@ -569,7 +576,7 @@ private fun JarvisScreen(
             "open whatsapp" in lower -> "whatsapp"
             "open browser" in lower || "internet" in lower -> "browser"
             "set alarm" in lower -> "alarm"
-            "set timer" in lower || "timer" in lower -> "timer"
+            "set timer" in lower || "timer" in lower -> "timer"\n            "remind me" in lower || "reminder" in lower -> "reminder"
             "weather" in lower -> "weather"
             "open camera" in lower -> "camera"
             "open maps" in lower || "location" in lower -> "maps"
@@ -583,7 +590,7 @@ private fun JarvisScreen(
         }
         if (command != null) {
             addMessage(ChatLine(true, "Opening $command."))
-            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else if (command == "coding") page = "Coding Studio" else onTool(command)
+            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else if (command == "coding") page = "Coding Studio" else if (command == "reminder") page = "Reminders" else onTool(command)
         } else {
             onAskAi(clean) { reply ->
                 addMessage(ChatLine(true, reply))
@@ -676,7 +683,7 @@ private fun JarvisScreen(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     toolGroups.forEach { group ->
                         item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else onTool(tool.action) } }
+                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else if (tool.action == "reminder") page = "Reminders" else onTool(tool.action) } }
                     }
                 }
             } else if (page == "Themes" || page == "Settings") {
@@ -823,7 +830,7 @@ private fun JarvisScreen(
                         }
                     }
                 }
-            } else if (page == "Notes") {
+            } else if (page == "Reminders") {\n                Text("LOCAL REMINDERS", color = palette, fontWeight = FontWeight.Bold)\n                Text("Create a reminder on this phone. JARVIS schedules a local Android notification; internet and paid APIs are not needed. Android battery settings may affect delivery timing.", color = Muted, fontSize = 11.sp)\n                OutlinedTextField(value = reminderTitle, onValueChange = { reminderTitle = it }, label = { Text("What should I remind you?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)\n                OutlinedTextField(value = reminderMinutes, onValueChange = { reminderMinutes = it.filter { ch -> ch.isDigit() }.take(6) }, label = { Text("Remind me in how many minutes?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)\n                Button(onClick = { val minutes = reminderMinutes.toIntOrNull(); if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) { onScheduleReminder(reminderTitle.trim(), minutes); reminderStatus = "Scheduled: ${reminderTitle.trim()} in $minutes minute(s)."; reminderTitle = "" } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes." }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }\n                if (reminderStatus.isNotBlank()) Text(reminderStatus, color = palette, fontSize = 12.sp)\n                Text("Notification permission is required to display reminders. If you deny it, the alarm may trigger but Android will hide the notification. Exact-minute delivery is not guaranteed in battery-saving modes.", color = Muted, fontSize = 10.sp)\n            } else if (page == "Notes") {
                 Text("PRIVATE NOTES", color = palette, fontWeight = FontWeight.Bold)
                 Text("Notes are stored locally on this phone. Maximum 500 notes.", color = Muted, fontSize = 11.sp)
                 OutlinedTextField(value = noteTitle, onValueChange = { noteTitle = it }, label = { Text("Note title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
