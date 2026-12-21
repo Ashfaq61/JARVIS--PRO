@@ -73,7 +73,11 @@ private val toolGroups = listOf(
         JarvisTool("Speech output", "Read replies aloud", "tts"),
         JarvisTool("Language", "Android language settings", "language"),
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
-        JarvisTool("Joyride companion", "Skydive client information", "joyride")
+        JarvisTool("Joyride controls", "Enable JARVIS navigation accessibility", "joyride"),
+        JarvisTool("Joyride: Back", "Perform Android Back action", "joyride_back"),
+        JarvisTool("Joyride: Home", "Go to Android Home", "joyride_home"),
+        JarvisTool("Joyride: Notifications", "Open notification shade", "joyride_notifications"),
+        JarvisTool("Joyride: Quick Settings", "Open Android Quick Settings", "joyride_quick_settings")
     ),
     "AUTOMATION" to listOf(
         JarvisTool("Web search", "Search the internet", "search"),
@@ -495,7 +499,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "language" -> openIntent(Intent(Settings.ACTION_LOCALE_SETTINGS))
             "translate" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://translate.google.com")))
             "ai_setup" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ashfaq61/JARVIS--PRO")))
-            "joyride" -> openIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fundotinc/joyride")))
+            "joyride" -> {
+                speak("Enable JARVIS Joyride Controls in Android Accessibility settings. JARVIS only uses navigation actions you request.")
+                openIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            JoyrideControlsService.ACTION_BACK,
+            JoyrideControlsService.ACTION_HOME,
+            JoyrideControlsService.ACTION_NOTIFICATIONS,
+            JoyrideControlsService.ACTION_QUICK_SETTINGS -> {
+                if (!JoyrideControlsService.perform(action)) {
+                    speak("Joyride Controls is not enabled. Opening Accessibility settings.")
+                    openIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
             "call_role" -> { if (android.os.Build.VERSION.SDK_INT >= 29) { val manager = getSystemService(RoleManager::class.java); if (manager.isRoleAvailable(RoleManager.ROLE_DIALER) && !manager.isRoleHeld(RoleManager.ROLE_DIALER)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 2026) else speak("JARVIS is already the default phone app, or this role is unavailable.") } else openIntent(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
             "coding" -> speak("Open Coding Studio from the Tools menu to write and save code snippets.")
             "terminal" -> speak("Safe terminal is not enabled. JARVIS will not execute shell commands on your phone.")
