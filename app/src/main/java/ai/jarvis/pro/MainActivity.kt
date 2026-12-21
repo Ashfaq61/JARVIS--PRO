@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val voiceExecutor = Executors.newSingleThreadExecutor()
+    private val nawaTts by lazy { NawaOfflineTts(applicationContext) }
+    @Volatile private var nawaInitialized = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -251,7 +253,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val speaker = prefs.getString("nawa_speaker", "female").orEmpty()
         voiceExecutor.execute {
             try {
-                val audio = NawaOfflineTts(this).synthesize(text, if (speaker == "male") "male" else "female")
+                nawaInitialized = true
+                val audio = nawaTts.synthesize(text, if (speaker == "male") "male" else "female")
                 if (audio.isEmpty()) throw IllegalStateException("Nawa returned empty audio")
                 val pcm = ShortArray(audio.size) { i -> (audio[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
                 val minBuffer = AudioTrack.getMinBufferSize(22050, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -468,6 +471,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         recognizer?.destroy()
         tts?.shutdown()
+        voiceExecutor.shutdownNow()
+        if (nawaInitialized) nawaTts.close()
         super.onDestroy()
     }
 }
