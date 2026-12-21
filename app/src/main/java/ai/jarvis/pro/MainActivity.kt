@@ -146,6 +146,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onProviderKeyChange = { provider, key ->
                     getSharedPreferences("jarvis_ai", MODE_PRIVATE).edit().putString("key_$provider", key.trim()).apply()
                 },
+                initialPreferredProvider = getSharedPreferences("jarvis_ai", MODE_PRIVATE).getString("selected_provider", "Auto").orEmpty(),
+                onPreferredProviderChange = { provider -> getSharedPreferences("jarvis_ai", MODE_PRIVATE).edit().putString("selected_provider", provider).apply() },
                 initialVoiceLanguage = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("recognition_language", "ur-PK").orEmpty(),
                 onVoiceLanguageChange = { language -> getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("recognition_language", language).apply() },
                 onListen = { language, callback -> startListening(language, callback) },
@@ -328,7 +330,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Triple("DeepSeek", "https://api.deepseek.com/chat/completions", "openai"),
             Triple("Hugging Face", "https://router.huggingface.co/v1/chat/completions", "openai")
         )
-        val available = providers.mapNotNull { p ->
+        val preferred = prefs.getString("selected_provider", "Auto").orEmpty()
+        val orderedProviders = if (preferred == "Auto") providers else providers.sortedBy { if (it.first == preferred) 0 else 1 }
+        val available = orderedProviders.mapNotNull { p ->
             val key = prefs.getString("key_${p.first}", "").orEmpty()
             if (key.isBlank()) null else Triple(p, key, p.first)
         }
@@ -502,6 +506,8 @@ private fun JarvisScreen(
     onNawaSpeakerChange: (String) -> Unit,
     providerApiKeys: Map<String, String>,
     onProviderKeyChange: (String, String) -> Unit,
+    initialPreferredProvider: String,
+    onPreferredProviderChange: (String) -> Unit,
     initialVoiceLanguage: String,
     onVoiceLanguageChange: (String) -> Unit,
     onListen: (String, (String) -> Unit) -> Unit,
@@ -533,6 +539,7 @@ private fun JarvisScreen(
     var nawaVoiceEnabled by remember { mutableStateOf(nawaEnabled) }
     var nawaVoiceSpeaker by remember { mutableStateOf(nawaSpeaker) }
     var providerKeys by remember { mutableStateOf(providerApiKeys) }
+    var preferredProvider by remember { mutableStateOf(initialPreferredProvider) }
     val providerModels = mapOf("Gemini" to "gemini-2.5-flash", "Groq" to "llama-3.3-70b-versatile", "OpenRouter" to "openrouter/auto", "DeepSeek" to "deepseek-chat", "Hugging Face" to "auto (provider-routed)")
     val selectedProvider = listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").firstOrNull { !providerKeys[it].isNullOrBlank() }
     val messages = remember { mutableStateListOf<ChatLine>().apply {
@@ -701,6 +708,15 @@ private fun JarvisScreen(
                 Spacer(Modifier.height(12.dp))
                 Text("AI PROVIDER API KEYS", color = palette, fontWeight = FontWeight.Bold)
                 Text("Har provider ki key alag save hoti hai. Auto-select pehli configured key ko priority order mein choose karta hai. Key validity network test ke baghair confirm nahi hoti.", color = Muted, fontSize = 11.sp)
+                Text("PREFERRED AI PROVIDER", color = palette, fontWeight = FontWeight.Bold)
+                Text("Auto uses the existing fallback order. Choosing a provider tries it first, then falls back to other saved keys if it fails.", color = Muted, fontSize = 11.sp)
+                listOf("Auto", "Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").forEach { provider ->
+                    Row(Modifier.fillMaxWidth().clickable { preferredProvider = provider; onPreferredProviderChange(provider) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = preferredProvider == provider, onClick = { preferredProvider = provider; onPreferredProviderChange(provider) })
+                        Text(provider, color = Color.White, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 listOf("Gemini", "Groq", "OpenRouter", "DeepSeek", "Hugging Face").forEach { provider ->
                     OutlinedTextField(value = providerKeys[provider].orEmpty(), onValueChange = { value ->
                         providerKeys = providerKeys.toMutableMap().also { it[provider] = value }
