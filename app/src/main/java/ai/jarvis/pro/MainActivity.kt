@@ -562,6 +562,7 @@ private fun JarvisScreen(
     var reminderMinutes by remember { mutableStateOf("10") }
     var reminderStatus by remember { mutableStateOf("") }
     val reminders = remember { mutableStateListOf<ReminderLine>().apply { addAll(savedReminders) } }
+    var showClearRemindersDialog by remember { mutableStateOf(false) }
     var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
     val notes = remember { mutableStateListOf<NoteLine>().apply { addAll(savedNotes) } }
@@ -888,6 +889,27 @@ private fun JarvisScreen(
                         reminders.addAll(onRefreshReminders())
                         reminderStatus = "Reminder list refreshed."
                     }.padding(6.dp))
+                    Text("Clear all", color = Color(0xFFFF6B7A), fontSize = 11.sp,
+                        modifier = Modifier.clickable { if (reminders.isNotEmpty()) showClearRemindersDialog = true }.padding(6.dp))
+                }
+                if (showClearRemindersDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showClearRemindersDialog = false },
+                        title = { Text("Clear all reminders?") },
+                        text = { Text("This will cancel all ${reminders.size} upcoming reminders on this phone.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                reminders.toList().forEach { onCancelReminder(it.id) }
+                                reminders.clear()
+                                onSaveReminders(emptyList())
+                                reminderStatus = "All reminders cancelled."
+                                showClearRemindersDialog = false
+                            }) { Text("Clear all") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showClearRemindersDialog = false }) { Text("Keep reminders") }
+                        }
+                    )
                 }
                 if (reminders.isEmpty()) Text("No upcoming reminders.", color = Muted, fontSize = 11.sp)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
