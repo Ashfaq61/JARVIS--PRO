@@ -518,7 +518,8 @@ private fun JarvisScreen(
     initialVoiceLanguage: String,
     onVoiceLanguageChange: (String) -> Unit,
     onListen: (String, (String) -> Unit) -> Unit,
-    onTool: (String) -> Unit,\n    onScheduleReminder: (String, Int) -> Unit,
+    onTool: (String) -> Unit,
+    onScheduleReminder: (String, Int) -> Unit,
     callAssistantEnabled: Boolean,
     onCallAssistantChange: (Boolean) -> Unit,
     initialTheme: String,
@@ -530,7 +531,10 @@ private fun JarvisScreen(
     var codeLanguage by remember { mutableStateOf("Kotlin") }
     var codeText by remember { mutableStateOf("") }
     val snippets = remember { mutableStateListOf<CodeSnippet>().apply { addAll(savedSnippets) } }
-    var reminderTitle by remember { mutableStateOf("") }\n    var reminderMinutes by remember { mutableStateOf("10") }\n    var reminderStatus by remember { mutableStateOf("") }\n    var noteTitle by remember { mutableStateOf("") }
+    var reminderTitle by remember { mutableStateOf("") }
+    var reminderMinutes by remember { mutableStateOf("10") }
+    var reminderStatus by remember { mutableStateOf("") }
+    var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
     val notes = remember { mutableStateListOf<NoteLine>().apply { addAll(savedNotes) } }
     var expenseTitle by remember { mutableStateOf("") }
@@ -576,7 +580,8 @@ private fun JarvisScreen(
             "open whatsapp" in lower -> "whatsapp"
             "open browser" in lower || "internet" in lower -> "browser"
             "set alarm" in lower -> "alarm"
-            "set timer" in lower || "timer" in lower -> "timer"\n            "remind me" in lower || "reminder" in lower -> "reminder"
+            "set timer" in lower || "timer" in lower -> "timer"
+            "remind me" in lower || "reminder" in lower -> "reminder"
             "weather" in lower -> "weather"
             "open camera" in lower -> "camera"
             "open maps" in lower || "location" in lower -> "maps"
@@ -830,7 +835,15 @@ private fun JarvisScreen(
                         }
                     }
                 }
-            } else if (page == "Reminders") {\n                Text("LOCAL REMINDERS", color = palette, fontWeight = FontWeight.Bold)\n                Text("Create a reminder on this phone. JARVIS schedules a local Android notification; internet and paid APIs are not needed. Android battery settings may affect delivery timing.", color = Muted, fontSize = 11.sp)\n                OutlinedTextField(value = reminderTitle, onValueChange = { reminderTitle = it }, label = { Text("What should I remind you?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)\n                OutlinedTextField(value = reminderMinutes, onValueChange = { reminderMinutes = it.filter { ch -> ch.isDigit() }.take(6) }, label = { Text("Remind me in how many minutes?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)\n                Button(onClick = { val minutes = reminderMinutes.toIntOrNull(); if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) { onScheduleReminder(reminderTitle.trim(), minutes); reminderStatus = "Scheduled: ${reminderTitle.trim()} in $minutes minute(s)."; reminderTitle = "" } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes." }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }\n                if (reminderStatus.isNotBlank()) Text(reminderStatus, color = palette, fontSize = 12.sp)\n                Text("Notification permission is required to display reminders. If you deny it, the alarm may trigger but Android will hide the notification. Exact-minute delivery is not guaranteed in battery-saving modes.", color = Muted, fontSize = 10.sp)\n            } else if (page == "Notes") {
+            } else if (page == "Reminders") {
+                Text("LOCAL REMINDERS", color = palette, fontWeight = FontWeight.Bold)
+                Text("Create a reminder on this phone. JARVIS schedules a local Android notification; internet and paid APIs are not needed. Android battery settings may affect delivery timing.", color = Muted, fontSize = 11.sp)
+                OutlinedTextField(value = reminderTitle, onValueChange = { reminderTitle = it }, label = { Text("What should I remind you?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = reminderMinutes, onValueChange = { reminderMinutes = it.filter { ch -> ch.isDigit() }.take(6) }, label = { Text("Remind me in how many minutes?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(onClick = { val minutes = reminderMinutes.toIntOrNull(); if (reminderTitle.isNotBlank() && minutes != null && minutes in 1..525600) { onScheduleReminder(reminderTitle.trim(), minutes); reminderStatus = "Scheduled: ${reminderTitle.trim()} in $minutes minute(s)."; reminderTitle = "" } else reminderStatus = "Enter a reminder and a time from 1 to 525600 minutes." }, modifier = Modifier.fillMaxWidth()) { Text("Schedule reminder") }
+                if (reminderStatus.isNotBlank()) Text(reminderStatus, color = palette, fontSize = 12.sp)
+                Text("Notification permission is required to display reminders. If you deny it, the alarm may trigger but Android will hide the notification. Exact-minute delivery is not guaranteed in battery-saving modes.", color = Muted, fontSize = 10.sp)
+            } else if (page == "Notes") {
                 Text("PRIVATE NOTES", color = palette, fontWeight = FontWeight.Bold)
                 Text("Notes are stored locally on this phone. Maximum 500 notes.", color = Muted, fontSize = 11.sp)
                 OutlinedTextField(value = noteTitle, onValueChange = { noteTitle = it }, label = { Text("Note title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
