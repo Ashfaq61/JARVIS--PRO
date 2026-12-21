@@ -2,9 +2,12 @@ package ai.jarvis.pro
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.widget.EditText
+import android.text.InputType
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.app.SearchManager
@@ -126,13 +129,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val voiceExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var pendingScreenQuestion = "Please describe and explain what is visible on my phone screen. Reply in the user language."
     private val screenCaptureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val image = intent.getByteArrayExtra(JoyrideScreenCaptureService.EXTRA_JPEG)
             if (image == null || image.isEmpty()) {
                 speakWithPreferredVoice("Screen capture nahi ho saka. Dobara koshish karein.")
             } else {
-                askAiWithImage("Please describe and explain what is visible on my phone screen. Reply in the user language.", image) { answer ->
+                askAiWithImage(pendingScreenQuestion, image) { answer ->
                     speakWithPreferredVoice(answer)
                 }
             }
@@ -550,9 +554,26 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "wifi" -> openIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
             "app_settings" -> openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             "screen" -> {
-                val manager = getSystemService(MediaProjectionManager::class.java)
-                speak("Android screen sharing permission maangay ga. Sirf aik screenshot Gemini AI ko bheja jayega.")
-                startActivityForResult(manager.createScreenCaptureIntent(), 4410)
+                val questionInput = EditText(this).apply {
+                    setText("Please describe and explain what is visible on my phone screen. Reply in the user language.")
+                    hint = "Ask JARVIS about this screen"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                    minLines = 2
+                    maxLines = 4
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Joyride — Ask about screen")
+                    .setMessage("Aik screenshot capture hoga. Android ki screen-sharing permission alag se confirm karni hogi. Image sirf configured Gemini API ko analysis ke liye bheji jayegi.")
+                    .setView(questionInput)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Continue") { _, _ ->
+                        pendingScreenQuestion = questionInput.text.toString().trim().ifBlank {
+                            "Please describe and explain what is visible on my phone screen. Reply in the user language."
+                        }
+                        val manager = getSystemService(MediaProjectionManager::class.java)
+                        startActivityForResult(manager.createScreenCaptureIntent(), 4410)
+                    }
+                    .show()
             }
             "calculator" -> openIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR))
             "language" -> openIntent(Intent(Settings.ACTION_LOCALE_SETTINGS))
