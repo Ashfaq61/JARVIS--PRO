@@ -39,6 +39,9 @@ class JoyrideScreenCaptureService : Service() {
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
     private val finished = AtomicBoolean(false)
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() { finish(null) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -81,6 +84,7 @@ class JoyrideScreenCaptureService : Service() {
             val density = metrics.densityDpi
             thread = HandlerThread("JoyrideScreenCapture").also { it.start() }
             val handler = Handler(thread!!.looper)
+            projection?.registerCallback(projectionCallback, handler)
             reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
             reader?.setOnImageAvailableListener({ source ->
                 if (finished.get()) return@setOnImageAvailableListener
