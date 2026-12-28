@@ -1027,7 +1027,7 @@ private fun JarvisScreen(
             } else if (page == "TikTok LIVE Assistant") {
                 TikTokLiveAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak)
             } else if (page == "Screen Agent") {
-                ScreenAgentScreen(onAskAi = onAskAi, onSpeak = onSpeak)
+                ScreenAgentScreen(onAskAi = onAskAi, onSpeak = onSpeak, onVisionScreen = { onTool("screen") })
             } else if (page == "Themes" || page == "Settings") {
                 Text("APPEARANCE", color = palette, fontWeight = FontWeight.Bold)
                 listOf("Neon", "Red", "White", "Sunset", "Emerald", "Rose Gold").forEach { name ->
