@@ -1029,7 +1029,7 @@ private fun JarvisScreen(
             } else if (page == "TikTok LIVE Assistant") {
                 TikTokLiveAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak)
             } else if (page == "TikTok Settings Assistant") {
-                TikTokSettingsAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak)
+                TikTokSettingsAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak, onTool = onTool)
             } else if (page == "Screen Agent") {
                 ScreenAgentScreen(onAskAi = onAskAi, onSpeak = onSpeak, onVisionScreen = { onTool("screen") })
             } else if (page == "Themes" || page == "Settings") {
