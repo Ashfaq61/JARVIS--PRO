@@ -50,10 +50,7 @@ fun TikTokSettingsAssistantScreen(
                 status = if (JoyrideControlsService.isEnabled()) "Screen read ho gayi." else "Accessibility service enable karein."
             }, modifier = Modifier.weight(1f)) { Text("Read TikTok screen") }
             OutlinedButton(onClick = {
-                status = "TikTok app open karein, phir Settings and privacy tak jayen."
-                try {
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                } catch (_: Exception) {}
+                status = "TikTok app khol kar Profile → Menu ☰ → Settings and privacy par jayen."
             }) { Text("Guide") }
         }
         if (screenText.isNotBlank()) {
