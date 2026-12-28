@@ -83,6 +83,9 @@ private val toolGroups = listOf(
         JarvisTool("Speech output", "Read replies aloud", "tts"),
         JarvisTool("Language", "Android language settings", "language"),
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
+        JarvisTool("TikTok LIVE Assistant", "Host coach + comment reply drafts", "tiktok_live_assistant"),
+        JarvisTool("TikTok Settings Autopilot", "Explain settings and apply safe screen steps", "tiktok_settings_assistant"),
+        JarvisTool("Screen Agent", "Read screen, click, type, swipe and scroll", "screen_agent"),
         JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
         JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
         JarvisTool("Joyride speaker mute", "Mute or resume JARVIS voice output independently", "joyride_speaker_mute"),
@@ -917,6 +920,7 @@ private fun JarvisScreen(
             "open camera" in lower -> "camera"
             "open maps" in lower || "location" in lower -> "maps"
             "open calculator" in lower -> "calculator"
+            "tiktok settings" in lower || "tik tok settings" in lower || "tiktok ki setting" in lower -> "tiktok_settings_assistant"
             "call assistant" in lower || "default phone" in lower -> "call_role"
             "expense" in lower || "kharcha" in lower -> "expenses"
             "open notes" in lower || lower == "notes" || "new note" in lower -> "notes"
@@ -926,7 +930,7 @@ private fun JarvisScreen(
         }
         if (command != null) {
             addMessage(ChatLine(true, "Opening $command."))
-            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else if (command == "coding") page = "Coding Studio" else if (command == "reminder") page = "Reminders" else onTool(command)
+            if (command == "expenses") page = "Expenses" else if (command == "notes") page = "Notes" else if (command == "coding") page = "Coding Studio" else if (command == "reminder") page = "Reminders" else if (command == "tiktok_settings_assistant") page = "TikTok Settings Assistant" else onTool(command)
         } else {
             onAskAi(clean) { reply ->
                 addMessage(ChatLine(true, reply))
@@ -1019,9 +1023,15 @@ private fun JarvisScreen(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     toolGroups.forEach { group ->
                         item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else if (tool.action == "reminder") page = "Reminders" else onTool(tool.action) } }
+                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else if (tool.action == "reminder") page = "Reminders" else if (tool.action == "tiktok_live_assistant") page = "TikTok LIVE Assistant" else if (tool.action == "tiktok_settings_assistant") page = "TikTok Settings Assistant" else if (tool.action == "screen_agent") page = "Screen Agent" else onTool(tool.action) } }
                     }
                 }
+            } else if (page == "TikTok LIVE Assistant") {
+                TikTokLiveAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak)
+            } else if (page == "TikTok Settings Assistant") {
+                TikTokSettingsAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak, onTool = onTool)
+            } else if (page == "Screen Agent") {
+                ScreenAgentScreen(onAskAi = onAskAi, onSpeak = onSpeak, onVisionScreen = { onTool("screen") })
             } else if (page == "Themes" || page == "Settings") {
                 Text("APPEARANCE", color = palette, fontWeight = FontWeight.Bold)
                 listOf("Neon", "Red", "White", "Sunset", "Emerald", "Rose Gold").forEach { name ->
