@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun ScreenAgentScreen(onAskAi:(String,(String)->Unit)->Unit, onSpeak:(String)->Unit) {
+fun ScreenAgentScreen(onAskAi:(String,(String)->Unit)->Unit, onSpeak:(String)->Unit, onVisionScreen:()->Unit) {
     val context= LocalContext.current
     var target by remember { mutableStateOf("") }
     var typed by remember { mutableStateOf("") }
@@ -33,7 +33,8 @@ fun ScreenAgentScreen(onAskAi:(String,(String)->Unit)->Unit, onSpeak:(String)->U
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(if(enabled) "ACCESSIBILITY ENABLED" else "ACCESSIBILITY DISABLED", color=if(enabled) Color(0xFF39D98A) else Color(0xFFFFC266), fontWeight=FontWeight.Bold)
                 Button(onClick={context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}, modifier=Modifier.fillMaxWidth()) { Text("Enable JARVIS Accessibility") }
-                OutlinedButton(onClick={screen=JoyrideControlsService.readScreen();status="Screen read locally."}, enabled=enabled, modifier=Modifier.fillMaxWidth()) { Text("Read screen") }
+                OutlinedButton(onClick={screen=JoyrideControlsService.readScreen();status="Screen read locally."}, enabled=enabled, modifier=Modifier.fillMaxWidth()) { Text("Read screen text") }
+                OutlinedButton(onClick=onVisionScreen, modifier=Modifier.fillMaxWidth()) { Text("Visual screenshot analysis (Android permission)") }
                 OutlinedButton(onClick={
                     screen=JoyrideControlsService.readScreen()
                     if(enabled && !busy) { busy=true; onAskAi("Analyze this Android screen. Reply in the user's language with what is visible and the safest next step. Do not claim to take actions.\nSCREEN TEXT:\n$screen") { advice=it;busy=false;status="AI advice ready; actions remain manual." } }
