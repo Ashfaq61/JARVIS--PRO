@@ -84,6 +84,7 @@ private val toolGroups = listOf(
         JarvisTool("Language", "Android language settings", "language"),
         JarvisTool("AI provider setup", "Provider setup guide", "ai_setup"),
         JarvisTool("TikTok LIVE Assistant", "Host coach + comment reply drafts", "tiktok_live_assistant"),
+        JarvisTool("Screen Agent", "Read screen, click, type, swipe and scroll", "screen_agent"),
         JarvisTool("Joyride Live Voice", "Start or stop free Gemini Live voice session (10-minute limit)", "joyride_live"),
         JarvisTool("Joyride microphone mute", "Mute or resume live microphone upload", "joyride_mute"),
         JarvisTool("Joyride speaker mute", "Mute or resume JARVIS voice output independently", "joyride_speaker_mute"),
@@ -1020,11 +1021,13 @@ private fun JarvisScreen(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     toolGroups.forEach { group ->
                         item { Text(group.first, color = palette, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else if (tool.action == "reminder") page = "Reminders" else if (tool.action == "tiktok_live_assistant") page = "TikTok LIVE Assistant" else onTool(tool.action) } }
+                        items(group.second) { tool -> ToolCard(tool, palette) { if (tool.action == "expenses") page = "Expenses" else if (tool.action == "notes") page = "Notes" else if (tool.action == "coding") page = "Coding Studio" else if (tool.action == "reminder") page = "Reminders" else if (tool.action == "tiktok_live_assistant") page = "TikTok LIVE Assistant" else if (tool.action == "screen_agent") page = "Screen Agent" else onTool(tool.action) } }
                     }
                 }
             } else if (page == "TikTok LIVE Assistant") {
                 TikTokLiveAssistantScreen(onAskAi = onAskAi, onSpeak = onSpeak)
+            } else if (page == "Screen Agent") {
+                ScreenAgentScreen(onAskAi = onAskAi, onSpeak = onSpeak)
             } else if (page == "Themes" || page == "Settings") {
                 Text("APPEARANCE", color = palette, fontWeight = FontWeight.Bold)
                 listOf("Neon", "Red", "White", "Sunset", "Emerald", "Rose Gold").forEach { name ->
