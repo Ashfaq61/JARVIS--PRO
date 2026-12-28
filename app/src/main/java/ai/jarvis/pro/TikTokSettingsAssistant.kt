@@ -62,12 +62,31 @@ fun TikTokSettingsAssistantScreen(
             OutlinedButton(onClick = { onTool("screen") }) { Text("AI screenshot") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { JoyrideControlsService.scroll(true); refreshScreen("Neeche scroll kiya. Screen verify karein.") }, modifier = Modifier.weight(1f)) { Text("Scroll down") }
-            OutlinedButton(onClick = { JoyrideControlsService.scroll(false); refreshScreen("Upar scroll kiya. Screen verify karein.") }, modifier = Modifier.weight(1f)) { Text("Scroll up") }
+            OutlinedButton(onClick = {
+                val ok = JoyrideControlsService.scroll(true)
+                status = if (ok) "Neeche scroll action bhej diya. Screen dobara read karein." else "Scroll nahi hua. TikTok screen par scrollable area khol kar dobara try karein."
+            }, modifier = Modifier.weight(1f)) { Text("Scroll down") }
+            OutlinedButton(onClick = {
+                val ok = JoyrideControlsService.scroll(false)
+                status = if (ok) "Upar scroll action bhej diya. Screen dobara read karein." else "Scroll nahi hua. TikTok screen par scrollable area khol kar dobara try karein."
+            }, modifier = Modifier.weight(1f)) { Text("Scroll up") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                val ok = JoyrideControlsService.perform(JoyrideControlsService.ACTION_BACK)
+                status = if (ok) "Android Back action bhej diya." else "Back action available nahi. Accessibility enable karein."
+            }, modifier = Modifier.weight(1f)) { Text("Back") }
+            OutlinedButton(onClick = {
+                val ok = JoyrideControlsService.perform(JoyrideControlsService.ACTION_HOME)
+                status = if (ok) "Android Home action bhej diya." else "Home action available nahi. Accessibility enable karein."
+            }, modifier = Modifier.weight(1f)) { Text("Home") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("up", "down", "left", "right").forEach { dir ->
-                OutlinedButton(onClick = { JoyrideControlsService.swipe(dir); status = "Swipe $dir bhej diya. Screen dobara read karein." }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp)) {
+                OutlinedButton(onClick = {
+                    val ok = JoyrideControlsService.swipe(dir)
+                    status = if (ok) "Swipe $dir bhej diya. Screen dobara read karein." else "Swipe send nahi hua. Accessibility permission check karein."
+                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp)) {
                     Text(dir.replaceFirstChar { it.uppercase() }, fontSize = 10.sp)
                 }
             }
